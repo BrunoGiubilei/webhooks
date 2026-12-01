@@ -1,0 +1,63 @@
+# ENTREVISTA — contexto da vaga e roteiro de respostas
+
+## A vaga
+Desenvolvedor(a) Back end Java **Sênior**, remota, FCamara em parceria com a Certsys, via Gupy. Etapas: cadastro, entrevista R&S, **técnica (a próxima)**, CV ao cliente, entrevista com cliente, proposta, contratação. Prazo para fazer a entrevista: 29/12/2026.
+
+**Stack:** GCP, Java, Python, Dataflow, Kafka, MySQL, Spanner, Datadog, SQL complexo, CI/CD (Jenkins, Bitbucket, Spinnaker), Docker/Kubernetes, REST/JSON, métodos ágeis.
+
+**Pontos fortes do Bruno:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas), integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
+**Lacunas (conhece a teoria, sem prática):** Kafka (em andamento neste projeto), Spring Boot, JUnit/Mockito (em andamento), e fracos em GCP, Dataflow, Spanner, Datadog, Kubernetes.
+
+## História principal: sistema de webhooks da UP Vendas
+
+- Servlet REST recebe o POST, valida assinatura HMAC-SHA256 do body (um timestamp no body torna cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com cliente, tipo de evento (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (PROTHEUS/BLING...).
+- Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado; request e response ficam na tabela. Retentativa com coluna de agendamento.
+- Um `.jar` (daemon) em outra VM, acionado por cron/.service a cada minuto: `--verificar-fila` busca pendentes e dispara `--processar-webhook` via FIFO com chave composta `fifo_empresa_erp_evento` (ordem por chave). Concorrência por `flock`; um "lixeiro" na query de pendentes devolve à fila eventos presos em status 2. Monitoramento com Streamlit.
+
+**Pontos que o entrevistador pode cutucar (preparar resposta honesta):**
+- `flock` só vale em uma máquina -> evolução: `SELECT ... FOR UPDATE SKIP LOCKED` ou Kafka (é o que este projeto demonstra).
+- Critério do lixeiro: só tempo, ou também verificava se o worker estava vivo?
+- Limite de tentativas / poison message (hoje: DLQ no item 3).
+- Ordem ao devolver um evento antigo à fila.
+
+## Comparação UP Vendas x Kafka
+
+| UP Vendas | Este projeto (Kafka) |
+|---|---|
+| Tabela `webhook` como fila | Kafka como fila (buffer, ordem, entrega) |
+| FIFO por chave `fifo_empresa_erp_evento` | Chave da mensagem -> mesma partição -> ordem por chave |
+| `flock` (só uma máquina) | Consumer group: partições divididas entre instâncias |
+| "Lixeiro" para eventos presos em status 2 | Rebalance + reentrega automática (offset não confirmado) |
+| Status 5 (duplicado) | Consumidor idempotente (+ unique por partição/offset) |
+| Retentativa com coluna de agendamento | Retry com backoff / tópico de retry |
+| Eventos com erro parados | DLQ |
+| Tabela = fila + estado | Tabela = só registro, status e idempotência |
+
+Conceitos: tópico/partição ≈ chave composta; offset por consumer group x status por mensagem; consumer group = aplicações diferentes lendo o mesmo fluxo (ou instâncias dividindo a carga), não "um consumidor por chave".
+
+## Respostas-chave já construídas
+
+**At-least-once (experimento feito):** "Derrubei o consumidor com `kill -9` no meio do processamento. O grupo ficou com LAG 1 porque o offset só é confirmado depois que o listener termina. Ao subir de novo, a mesma mensagem voltou com o mesmo offset. É at-least-once: não perde mensagem, mas pode duplicar. Por isso o consumidor precisa ser idempotente — no meu sistema da UP Vendas isso era o status 5."
+
+**Por que existe a tabela, se o Kafka já garante tanta coisa:** "O Kafka garante entrega, ordem por partição e reentrega, mas offset e efeito colateral não são atômicos. A idempotência do efeito é responsabilidade do consumidor. Uso uma tabela com constraint única por (partição, offset), na mesma transação do processamento: isso me dá idempotência real, status por mensagem, auditoria e reprocessamento seletivo — o que o Kafka sozinho não dá (ele só sabe até que offset o grupo leu)."
+
+**Dois tipos de duplicata:** (1) reentrega técnica do Kafka -> mesma partição + mesmo offset -> `UNIQUE` + `ON CONFLICT DO NOTHING`; (2) duplicado de negócio (ERP reenvia o mesmo evento) -> offsets diferentes -> `hash_body` + status 3 -> grava como status 5. Só conta como duplicado se o anterior teve sucesso.
+
+**Outras formas de idempotência:** operação naturalmente idempotente (upsert), chave de dedup em Redis com TTL, tabela "inbox" relacional (a escolhida).
+
+**Dual write e outbox:** gravar no banco E publicar no Kafka em operações separadas pode divergir (dual write). O padrão é o **outbox**: gravar o evento numa tabela na mesma transação e um processo publicar no Kafka. No desenho atual o controller só escreve no Kafka e o consumidor só escreve no banco, então não há dual write.
+
+**Retry bloqueante x tópico de retry:** bloqueante (backoff no consumidor) preserva a ordem por chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. Na UP Vendas a ordem por chave era requisito.
+
+**Teste unitário com Mockito:** `@Mock KafkaTemplate`, `verify(kafka).send("webhooks", "empresaX_PROTHEUS_VENDAS", body)`; assinatura inválida: 401 e `verifyNoInteractions(kafka)`. Limitação: o teste usa o próprio `hmacSha256` do código; um teste mais forte compara com um valor gerado por fora (`openssl`).
+
+**SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; `INSERT ... ON CONFLICT ... RETURNING`; `EXISTS`; constraint `CHECK`.
+
+## Ainda a preparar (itens 4 e 5 do plano)
+- SQL complexo: CTEs, window functions, `EXPLAIN ANALYZE`, índices, `SKIP LOCKED`.
+- Spring Boot: injeção de dependência, `@Transactional` (proxy, propagação), profiles, Actuator, configuração externa.
+- GCP: Pub/Sub x Kafka, Dataflow (Apache Beam, batch x streaming), Spanner (consistência global, interleaving), Cloud Run/GKE.
+- Datadog: métricas, logs, APM/traces, monitores/alertas; o que monitorar neste sistema (lag do consumer, taxa de erro, tamanho da DLT).
+- Kubernetes: Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; como o consumer group escala com réplicas até o nº de partições.
+- CI/CD: Jenkins (pipeline), Bitbucket, Spinnaker (deploy), Docker.
+- Playbook final de perguntas e respostas + simulado.

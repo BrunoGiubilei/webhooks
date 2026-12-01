@@ -7,8 +7,8 @@
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes JUnit/Mockito cobrem o controller (3 testes). O processador ainda NÃO tem teste.
-5. **Próximo passo: item 3 do plano — retry com backoff + DLQ + status 4 (erro).**
+4. Testes JUnit/Mockito cobrem o controller (3 testes) + 1 teste de contexto. O processador ainda NÃO tem teste.
+5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. **Próximo passo: item 4 do plano (estudo para a entrevista).**
 
 ## Plano geral e andamento
 
@@ -17,8 +17,8 @@
 - [x] **Experimento at-least-once:** consumidor morto com `kill -9` no meio do processamento -> `LAG=1` -> mesma mensagem reentregue com o mesmo offset (partição 0, offset 13) -> `LAG=0`. Concluído e entendido.
 - [x] **Item 1 — JUnit + Mockito:** segredo do controller via `@Value("${webhook.segredo}")`; 3 testes (assinatura válida publica com a chave composta e retorna 202; assinatura inválida retorna 401 e `verifyNoInteractions(kafka)`; body adulterado retorna 401). Passando.
 - [x] **Item 2 — Postgres + consumidor idempotente:** Postgres 16 no compose (porta host **5433**), tabela `webhook`, `ProcessadorWebhook`. Validado com reset de offsets (`--to-earliest`): tabela ficou com 38 linhas (35 status 3, 3 status 5) e a contagem **não mudou** após o segundo reprocessamento do tópico inteiro.
-- [ ] **Item 3 — Retry + DLQ + status 4** (PRÓXIMO, detalhado abaixo).
-- [ ] **Item 4 — Estudar:** SQL complexo (CTE, window functions, índices, `EXPLAIN`, `SKIP LOCKED`), Spring Boot a fundo, conceitos de GCP (Pub/Sub x Kafka, Dataflow, Spanner), Datadog, Kubernetes (Deployment, probes, HPA).
+- [x] **Item 3 — Retry + DLQ + status 4:** `DefaultErrorHandler` com `FixedBackOff(1000ms, 2)` (3 execuções, bloqueante = preserva a ordem por chave); esgotado, `DeadLetterPublishingRecoverer` publica em **`webhooks-dlt`** (sufixo `-dlt` da Spring Kafka 4.x) e `RegistradorFalha` grava status 4 em `REQUIRES_NEW`. Validado: 3 tentativas no log, mensagem na DLT com headers `kafka_dlt-original-*`, linha status 4 com `tentativas = 3`, LAG 0 (offset confirmado), nenhuma linha status 2/3 do evento com falha (rollback provado).
+- [ ] **Item 4 — Estudar (PRÓXIMO):** SQL complexo (CTE, window functions, índices, `EXPLAIN`, `SKIP LOCKED`), Spring Boot a fundo, conceitos de GCP (Pub/Sub x Kafka, Dataflow, Spanner), Datadog, Kubernetes (Deployment, probes, HPA). Detalhado abaixo.
 - [ ] **Item 5 — Simulado de entrevista** e **playbook final** de perguntas e respostas (consolidar `docs/ENTREVISTA.md`).
 - Opcional/melhorias já discutidas: teste de `ProcessadorWebhook` (Mockito com `JdbcTemplate` ou Testcontainers); `@WebMvcTest` para o 400 de header ausente; atraso do listener por propriedade (`webhook.atraso-ms`) em vez de `Thread.sleep` comentado; empresa/erp/evento como **headers do Kafka** em vez de colados na chave (`split("_", 3)` é frágil); padrão **outbox** quando houver dual write.
 
@@ -36,6 +36,11 @@
 | Tabela passa de "fila" (UP Vendas) para "registro + controle de idempotência" | Kafka cuida do transporte (buffer, ordem, entrega, escala); o banco cuida do estado: status por mensagem, auditoria, reprocessamento seletivo, base do dashboard. |
 | `ProcessadorWebhook` separado do listener | Transação por proxy do Spring fica num `@Service`; regra de negócio testável com Mockito. |
 | Índice parcial `WHERE status IN (1, 4)` | Mantém o índice pequeno (a maioria das linhas fica em 3 ou 5). |
+| Retry **bloqueante** (`DefaultErrorHandler` + `FixedBackOff`) | Preserva a ordem por chave (partição espera), que é requisito do domínio. Contraponto: head-of-line blocking — uma mensagem ruim atrasa as outras da mesma partição. |
+| DLQ `webhooks-dlt` com `DeadLetterPublishingRecoverer` | Mensagem envenenada não trava a partição para sempre nem é descartada; mantém chave e headers de origem para reprocessar. |
+| `commitRecovered(true)` | Offset só é confirmado **depois** que a DLT aceitou a mensagem. Sem isso (default `false`) a mensagem volta e a recuperação repete. |
+| Status 4 gravado no recoverer com `REQUIRES_NEW` | A transação original deu rollback, então a linha não existe mais: o registro é um commit próprio, fora da transação morta. Método em bean separado (proxy). Se fosse no `catch` do processador, a transação externa ainda seguraria o lock da unique e o INSERT travaria. |
+| Publicar na DLT **antes** de gravar status 4 | Se o banco falhar, a mensagem já está na DLT; prefiro duplicar na DLT a perder o evento. |
 
 Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
@@ -70,21 +75,23 @@ Os scripts de `db/init` só rodam na **primeira** criação do volume. Para recr
 1. `POST /webhooks` com headers `X-Signature`, `X-Empresa`, `X-Erp`, `X-Evento` e body JSON.
 2. `WebhookController.receber`: calcula HMAC-SHA256 do body com o segredo (`webhook.segredo`, padrão `troque-isto`, env `WEBHOOK_SEGREDO`), compara com `MessageDigest.isEqual` (tempo constante). Inválida -> 401 sem tocar no Kafka. Válida -> `kafka.send("webhooks", empresa_erp_evento, body)` -> 202. Header ausente -> 400 (resolvido pelo Spring MVC).
 3. `WebhookListener.receber` (`@KafkaListener(topics = "webhooks")`) imprime `chave/partição/offset` e chama `ProcessadorWebhook.processar(chave, partição, offset, body)`.
-4. `ProcessadorWebhook.processar` (`@Transactional`): separa a chave com `split("_", 3)`; calcula SHA-256 do body; verifica se já existe linha com mesmo (empresa, erp, evento, hash) e status 3 -> status inicial 5, senão 2; faz `INSERT ... ON CONFLICT (kafka_particao, kafka_offset) DO NOTHING RETURNING id`; se não retornou id = reentrega, loga e sai; se status 5, loga e sai; senão simula o trabalho e faz `UPDATE ... status = 3, response = 'ok'`.
+4. `ProcessadorWebhook.processar` (`@Transactional`): separa a chave com `split("_", 3)`; calcula SHA-256 do body; verifica se já existe linha com mesmo (empresa, erp, evento, hash) e status 3 -> status inicial 5, senão 2; faz `INSERT ... ON CONFLICT (kafka_particao, kafka_offset) DO NOTHING RETURNING id`; se não retornou id = reentrega, loga e sai; se status 5, loga e sai; se o body contém `"falhar":true`, lança `IllegalStateException("falha simulada")`; senão simula o trabalho e faz `UPDATE ... status = 3, response = 'ok'`.
+5. Falha em qualquer ponto -> rollback. O `DefaultErrorHandler` (bean em `KafkaConfig`) repete **bloqueando a partição**: 3 execuções com 1 s entre elas (`webhook.retry.*`). Esgotado, publica a mensagem em `webhooks-dlt` (mesma chave + headers `kafka_dlt-original-*`) e chama `RegistradorFalha.registrar`, que grava status 4 com `tentativas = 3` e a exceção em `response`, em transação `REQUIRES_NEW` (a original morreu no rollback).
 
 Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (usuário/senha `webhooks`, só estudo local). Dependências: spring-kafka, spring-boot-starter-web, `spring-boot-starter-jdbc`, driver `postgresql`, `spring-boot-starter-test`.
 
-## PRÓXIMO PASSO — Item 3: retry + DLQ + status 4
+## PRÓXIMO PASSO — Item 4: estudo para a entrevista
 
-Hoje, se `processar` lança exceção, a transação faz rollback e o Spring Kafka tenta algumas vezes e **descarta com log** = perda silenciosa de evento. Plano:
+Entrevista em **29/12/2026** (≈4 semanas). Sugestão de ordem, ligando cada tema a algo deste projeto:
 
-1. **Simular falha:** no `ProcessadorWebhook`, se o body contém `"falhar":true`, lançar exceção (temporário/didático).
-2. **Retry com backoff** via `DefaultErrorHandler` + `ExponentialBackOff`/`FixedBackOff` (bean de configuração do container). Retry **bloqueante** mantém a ordem por chave (a partição espera).
-3. **DLQ:** `DeadLetterPublishingRecoverer` publica a mensagem esgotada em `webhooks.DLT` (criar o tópico no `KafkaConfig`). Mesma partição/chave por padrão.
-4. **Status 4:** registrar o erro na tabela (num commit separado, **fora** da transação que deu rollback — ex.: `REQUIRES_NEW` ou no recoverer) com a mensagem em `response` e `tentativas`, para o dashboard enxergar. Decidir com o Bruno a melhor forma e explicar o porquê.
-5. **Verificar no terminal:** enviar o evento que falha; ver as tentativas no log; consumir `webhooks.DLT` com `kafka-console-consumer.sh`; `SELECT` mostrando status 4.
-6. **Comparar** (conversa de entrevista): retry bloqueante (preserva ordem, bloqueia a partição) x **tópico de retry** `webhooks.retry` (libera a partição, perde a ordem por chave; o `@RetryableTopic` do Spring Kafka automatiza). Na UP Vendas a ordem por chave era requisito.
-7. Commit pequeno ao final de cada sub-etapa.
+1. **SQL complexo (praticar no próprio banco):** `EXPLAIN ANALYZE` nas consultas de dedup e da "fila" (`status IN (1,4)`), CTE para relatório por empresa/evento, window function (ex.: último status por chave), índice parcial x índice composto, `SELECT ... FOR UPDATE SKIP LOCKED` como alternativa à tabela-fila da UP Vendas.
+2. **Spring Boot a fundo:** injeção de dependência, proxy de `@Transactional`, `REQUIRES_NEW` x `REQUIRED`, rollback por exceção checked/unchecked, profiles, `@ConfigurationProperties` (hoje o retry usa `@Value`), Actuator e health.
+3. **GCP:** Pub/Sub x Kafka (ack, ordem, DLQ), Dataflow (Beam, batch x streaming), Spanner (consistência global, interleaving, TrueTime) — mapear cada um para o equivalente que ele já usou.
+4. **Datadog:** métricas/logs/APM; o que monitorar aqui (`consumer lag`, taxa de erro, tamanho e crescimento da DLT, latência do processamento, status 4 por empresa). Ligar com o Streamlit da UP Vendas.
+5. **Kubernetes:** Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; por que o consumidor escala no máximo até o nº de partições (3 aqui).
+6. **CI/CD:** Jenkins pipeline, Bitbucket, Spinnaker, Docker.
+
+Depois: item 5 — simulado + playbook final.
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 
@@ -92,7 +99,7 @@ Hoje, se `processar` lança exceção, a transação faz rollback e o Spring Kaf
 cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo
 docker compose up -d && docker compose ps  # kafka e postgres no ar
-./mvnw test                                # 3 testes passando
+./mvnw test                                # 4 testes: 3 do controller + 1 de contexto
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
 ```
 
@@ -102,7 +109,10 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 
 - `docker compose exec` com heredoc/pipe exige **`-T`** ("the input device is not a TTY").
 - Erro `additional properties 'postgres' not allowed` = recuo errado no `docker-compose.yml` (serviço precisa estar dentro de `services:`, com 2 espaços; só espaços, sem TAB). Validar com `docker compose config --quiet`.
-- Para simular crash de verdade use `pkill -9 -f WebhookReceiverApplication`; Ctrl+C faz shutdown gracioso e pode confirmar o offset.
+- Para simular crash de verdade use `pkill -9 -f "[W]ebhookReceiverApplication"` (o padrão com colchetes evita que o `pkill` case com a própria linha de comando do shell e o mate junto); Ctrl+C faz shutdown gracioso e pode confirmar o offset.
 - Após `kill -9`, o novo consumidor pode demorar até ~45 s (`session.timeout.ms`) para receber as partições.
 - `CURRENT-OFFSET` no `kafka-consumer-groups --describe` é o **próximo** offset a ler (o commitado).
 - Postgres no host usa a porta **5433** (5432 pode estar ocupada por instalação local).
+- **Spring Kafka 4.x** usa sufixo **`-dlt`** no tópico de dead letter (era `.DLT` até a 3.x). O `NewTopic` do `KafkaConfig` precisa usar o mesmo nome, senão o recoverer fica preso em `UNKNOWN_TOPIC_OR_PARTITION`, a recuperação falha e o offset **não** é confirmado (o evento reprocessa em loop).
+- Não chame `REQUIRES_NEW` de dentro do `catch` de um método `@Transactional` para gravar o erro: a transação externa (que ainda não sofreu rollback) segura o lock da unique `(kafka_particao, kafka_offset)` e o INSERT da transação nova trava. O registro tem que acontecer **fora** da transação (no error handler/recoverer).
+- `DefaultErrorHandler.commitRecovered` é `false` por padrão. Com recoverer, é preciso `setCommitRecovered(true)` para confirmar o offset depois da DLT; sem isso a mensagem volta para a recuperação.

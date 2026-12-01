@@ -33,18 +33,55 @@ docker exec $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
   --bootstrap-server localhost:9092 --group processador-webhooks \
   --topic webhooks --reset-offsets --to-earliest --execute
 
+# pular para o fim do tópico (com a app PARADA) — útil depois de um teste de falha
+docker exec $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --group processador-webhooks \
+  --topic webhooks --reset-offsets --to-latest --execute
+
 # listar e descrever tópicos
 docker exec $KAFKA /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 docker exec $KAFKA /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic webhooks
 
-# ler um tópico (ex.: a DLT, quando existir)
+# ler um tópico (ex.: a DLT)
 docker exec $KAFKA /opt/kafka/bin/kafka-console-consumer.sh \
-  --bootstrap-server localhost:9092 --topic webhooks.DLT --from-beginning
+  --bootstrap-server localhost:9092 --topic webhooks-dlt --from-beginning \
+  --property print.key=true --property print.headers=true
+
+# atenção: Spring Kafka 4.x usa o sufixo "-dlt" no tópico (era ".DLT" na 3.x)
+```
+
+## Falha, retry, DLT e status 4
+```bash
+# 1) enviar evento que sempre falha (body contém "falhar":true)
+BODY='{"falhar":true,"data":"2026-12-01T00:00:00Z"}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
+curl -i -X POST http://localhost:8080/webhooks \
+  -H 'Content-Type: application/json' \
+  -H "X-Signature: $SIG" -H 'X-Empresa: empresaFalha' -H 'X-Erp: PROTHEUS' -H 'X-Evento: VENDAS' \
+  -d "$BODY"
+
+# 2) ver as 3 tentativas e o registro do status 4 no log da app
+grep -E "chave=empresaFalha|tentativa|status 4" app.log
+
+# 3) ver a mensagem na DLT com headers de origem
+KAFKA=$(docker ps -qf ancestor=apache/kafka:3.9.0)
+docker exec $KAFKA /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic webhooks-dlt --from-beginning \
+  --timeout-ms 5000 --property print.key=true --property print.headers=true
+
+# 4) conferir no banco (status 4, tentativas = 3, response com a excecao)
+docker compose exec -T postgres psql -U webhooks -d webhooks \
+  -c "SELECT status, tentativas, kafka_particao, kafka_offset, left(response, 50) FROM webhook WHERE status = 4"
+
+# 5) LAG deve voltar a 0: offset confirmado depois que a DLT aceitou a mensagem
+docker exec -it $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group processador-webhooks
 ```
 
 ## Crash de verdade (experimento at-least-once)
 ```bash
-pkill -9 -f WebhookReceiverApplication
+# o [W] evita que o pkill case com a própria linha de comando do shell
+pkill -9 -f "[W]ebhookReceiverApplication"
 ```
 
 ## Postgres

@@ -30,7 +30,7 @@ Desenvolvedor(a) Back end Java **Sênior**, remota, FCamara em parceria com a Ce
 | "Lixeiro" para eventos presos em status 2 | Rebalance + reentrega automática (offset não confirmado) |
 | Status 5 (duplicado) | Consumidor idempotente (+ unique por partição/offset) |
 | Retentativa com coluna de agendamento | Retry com backoff / tópico de retry |
-| Eventos com erro parados | DLQ |
+| Eventos com erro parados | DLQ (`webhooks-dlt`) + status 4 |
 | Tabela = fila + estado | Tabela = só registro, status e idempotência |
 
 Conceitos: tópico/partição ≈ chave composta; offset por consumer group x status por mensagem; consumer group = aplicações diferentes lendo o mesmo fluxo (ou instâncias dividindo a carga), não "um consumidor por chave".
@@ -49,9 +49,13 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 
 **Retry bloqueante x tópico de retry:** bloqueante (backoff no consumidor) preserva a ordem por chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. Na UP Vendas a ordem por chave era requisito.
 
+**Mensagem envenenada (retry + DLQ + status 4, implementado):** "Uma mensagem que sempre falha não pode travar a partição para sempre nem ser descartada em silêncio. Configurei `DefaultErrorHandler` com `FixedBackOff` de 1 s e 2 retries — retry bloqueante, que preserva a ordem por chave mas paga head-of-line blocking. Esgotadas as tentativas, o `DeadLetterPublishingRecoverer` publica em `webhooks-dlt` com a mesma chave e headers de origem (tópico, partição, offset, exceção). O offset só é confirmado **depois** que a DLT aceita a mensagem (`commitRecovered`), então não há perda: no pior caso duplica na DLT. No banco, gravo status 4 com `tentativas` e a exceção em `response`, em uma transação `REQUIRES_NEW` — a transação original deu rollback e a linha não existe mais; além disso, gravar de dentro do `catch` daria deadlock no lock da unique `(partição, offset)`."
+
+**Por que a DLQ não é a solução final:** a mensagem na DLT ainda precisa de um caminho de reprocessamento (script/consumidor administrativo que reinsere no tópico principal depois da correção). A DLT é um "estacionamento com evidência", não um lixo. Além disso, mensagem inválida por regra de negócio deveria ser classificada como não-retentável (`addNotRetryableExceptions`) e ir direto para a DLT, em vez de gastar retries.
+
 **Teste unitário com Mockito:** `@Mock KafkaTemplate`, `verify(kafka).send("webhooks", "empresaX_PROTHEUS_VENDAS", body)`; assinatura inválida: 401 e `verifyNoInteractions(kafka)`. Limitação: o teste usa o próprio `hmacSha256` do código; um teste mais forte compara com um valor gerado por fora (`openssl`).
 
-**SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; `INSERT ... ON CONFLICT ... RETURNING`; `EXISTS`; constraint `CHECK`.
+**SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; `INSERT ... ON CONFLICT ... RETURNING`; `INSERT ... ON CONFLICT ... DO UPDATE` (acumulando `tentativas` no status 4); `EXISTS`; constraint `CHECK`.
 
 ## Ainda a preparar (itens 4 e 5 do plano)
 - SQL complexo: CTEs, window functions, `EXPLAIN ANALYZE`, índices, `SKIP LOCKED`.

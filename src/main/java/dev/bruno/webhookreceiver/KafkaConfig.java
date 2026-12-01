@@ -19,15 +19,16 @@ class KafkaConfig {
         return TopicBuilder.name("webhooks").partitions(3).replicas(1).build();
     }
 
+    // Spring Kafka 4.x usa o sufixo "-dlt" por padrão (era ".DLT" até a 3.x).
     @Bean
     NewTopic webhooksDltTopic() {
-        return TopicBuilder.name("webhooks.DLT").partitions(3).replicas(1).build();
+        return TopicBuilder.name("webhooks-dlt").partitions(3).replicas(1).build();
     }
 
     /**
      * Retry bloqueante: a partição espera, preservando a ordem por chave (mesma
      * garantia do fifo_empresa_erp_evento da UP Vendas). Esgotadas as tentativas,
-     * o DeadLetterPublishingRecoverer publica em webhooks.DLT com a mesma chave
+     * o DeadLetterPublishingRecoverer publica em webhooks-dlt com a mesma chave
      * e adiciona headers com origem (tópico/partição/offset) e a exceção.
      */
     @Bean
@@ -48,9 +49,11 @@ class KafkaConfig {
         var handler = new DefaultErrorHandler(registraEApublica, new FixedBackOff(intervalo, tentativas));
         // Default é false: sem isto o offset não é confirmado e o evento voltaria para sempre.
         handler.setCommitRecovered(true);
-        handler.setRetryListeners((registro, ex, n) ->
-                System.out.printf("tentativa %d falhou: chave=%s partição=%d offset=%d erro=%s%n",
-                        n, registro.key(), registro.partition(), registro.offset(), ex.getMessage()));
+        handler.setRetryListeners((registro, ex, n) -> {
+            Throwable causa = ex.getCause() != null ? ex.getCause() : ex;
+            System.out.printf("tentativa %d falhou: chave=%s partição=%d offset=%d erro=%s%n",
+                    n, registro.key(), registro.partition(), registro.offset(), causa.getMessage());
+        });
         return handler;
     }
 }

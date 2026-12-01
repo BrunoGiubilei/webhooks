@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
@@ -31,10 +32,20 @@ class KafkaConfig {
      */
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka,
+                                     RegistradorFalha registrador,
                                      @Value("${webhook.retry.intervalo-ms}") long intervalo,
                                      @Value("${webhook.retry.max-tentativas}") long tentativas) {
-        var handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(kafka),
-                new FixedBackOff(intervalo, tentativas));
+        var publicadorDlt = new DeadLetterPublishingRecoverer(kafka);
+
+        // Ordem: primeiro garante a mensagem na DLT, depois registra o status 4
+        // (commit próprio). Se o banco falhar, a DLT já tem o evento e a
+        // recuperação é refeita — prefiro duplicar na DLT a perder o evento.
+        ConsumerRecordRecoverer registraEApublica = (registro, ex) -> {
+            publicadorDlt.accept(registro, ex);
+            registrador.registrar(registro, (int) tentativas + 1, ex);
+        };
+
+        var handler = new DefaultErrorHandler(registraEApublica, new FixedBackOff(intervalo, tentativas));
         // Default é false: sem isto o offset não é confirmado e o evento voltaria para sempre.
         handler.setCommitRecovered(true);
         handler.setRetryListeners((registro, ex, n) ->

@@ -54,6 +54,12 @@ class ProcessadorWebhook {
             System.out.printf("reentrega ignorada: partição=%d offset=%d%n", particao, offset);
             return;
         }
+
+        // Falha simulada (didática): exercita retry, DLQ e status 4.
+        // Fica depois do INSERT de propósito: o rollback mostra que a linha some.
+        if (body.contains("\"falhar\":true")) {
+            throw new IllegalStateException("falha simulada");
+        }
         if (status == 5) {
             System.out.printf("duplicado de negócio (status 5): %s%n", chave);
             return;

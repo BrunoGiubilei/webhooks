@@ -1,9 +1,14 @@
 package dev.bruno.webhookreceiver;
 
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
 class KafkaConfig {
@@ -11,5 +16,30 @@ class KafkaConfig {
     @Bean
     NewTopic webhooksTopic() {
         return TopicBuilder.name("webhooks").partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic webhooksDltTopic() {
+        return TopicBuilder.name("webhooks.DLT").partitions(3).replicas(1).build();
+    }
+
+    /**
+     * Retry bloqueante: a partição espera, preservando a ordem por chave (mesma
+     * garantia do fifo_empresa_erp_evento da UP Vendas). Esgotadas as tentativas,
+     * o DeadLetterPublishingRecoverer publica em webhooks.DLT com a mesma chave
+     * e adiciona headers com origem (tópico/partição/offset) e a exceção.
+     */
+    @Bean
+    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka,
+                                     @Value("${webhook.retry.intervalo-ms}") long intervalo,
+                                     @Value("${webhook.retry.max-tentativas}") long tentativas) {
+        var handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(kafka),
+                new FixedBackOff(intervalo, tentativas));
+        // Default é false: sem isto o offset não é confirmado e o evento voltaria para sempre.
+        handler.setCommitRecovered(true);
+        handler.setRetryListeners((registro, ex, n) ->
+                System.out.printf("tentativa %d falhou: chave=%s partição=%d offset=%d erro=%s%n",
+                        n, registro.key(), registro.partition(), registro.offset(), ex.getMessage()));
+        return handler;
     }
 }

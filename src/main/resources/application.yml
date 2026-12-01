@@ -10,3 +10,6 @@ spring:
     password: webhooks
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
+  retry:
+    intervalo-ms: 1000
+    max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execuções

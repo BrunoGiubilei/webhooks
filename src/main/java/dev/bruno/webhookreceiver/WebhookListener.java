@@ -12,6 +12,6 @@ class WebhookListener {
         System.out.printf("chave=%s partição=%d offset=%d%n",
                 registro.key(), registro.partition(), registro.offset());
         System.out.println(registro.value());
-        Thread.sleep(20_000); // temporário simula lentidão
+        // Thread.sleep(20_000); // temporário simula lentidão
     }
 }

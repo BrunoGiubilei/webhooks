@@ -14,17 +14,19 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Value;
 
 @RestController
 @RequestMapping("/webhooks")
 class WebhookController {
 
-    private static final String SEGREDO = "troque-isto"; // depois: variável de ambiente
-
     private final KafkaTemplate<String, String> kafka;
+    private final String segredo;
 
-    WebhookController(KafkaTemplate<String, String> kafka) {
+    WebhookController(KafkaTemplate<String, String> kafka,
+                      @Value("${webhook.segredo}") String segredo) {
         this.kafka = kafka;
+        this.segredo = segredo;
     }
 
     @PostMapping
@@ -35,7 +37,7 @@ class WebhookController {
             @RequestHeader("X-Evento") String evento,
             @RequestBody String body) throws Exception {
 
-        String esperada = hmacSha256(SEGREDO, body);
+        String esperada = hmacSha256(segredo, body);
         boolean valida = MessageDigest.isEqual(
                 esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8));
         if (!valida) {

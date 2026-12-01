@@ -4,3 +4,5 @@ spring:
     consumer:
       group-id: processador-webhooks
       auto-offset-reset: earliest
+webhook:
+  segredo: ${WEBHOOK_SEGREDO:troque-isto}

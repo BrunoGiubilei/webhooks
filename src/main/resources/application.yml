@@ -4,5 +4,9 @@ spring:
     consumer:
       group-id: processador-webhooks
       auto-offset-reset: earliest
+  datasource:
+    url: jdbc:postgresql://localhost:5433/webhooks
+    username: webhooks
+    password: webhooks
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}

@@ -7,11 +7,17 @@ import org.springframework.stereotype.Component;
 @Component
 class WebhookListener {
 
+    private final ProcessadorWebhook processador;
+
+    WebhookListener(ProcessadorWebhook processador) {
+        this.processador = processador;
+    }
+
     @KafkaListener(topics = "webhooks")
-    void processar(ConsumerRecord<String, String> registro) throws InterruptedException {
+    void receber(ConsumerRecord<String, String> registro) {
         System.out.printf("chave=%s partição=%d offset=%d%n",
                 registro.key(), registro.partition(), registro.offset());
-        System.out.println(registro.value());
-        // Thread.sleep(20_000); // temporário simula lentidão
+        processador.processar(registro.key(), registro.partition(),
+                registro.offset(), registro.value());
     }
 }

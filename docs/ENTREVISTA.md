@@ -75,9 +75,22 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 
 **Spanner:** o diferencial é o **TrueTime** -> *external consistency* (serializável global) entre regiões. `PRIMARY KEY` obrigatória, interleaving de tabela filha (não resolve hotspot), leituras `strong`/`stale`/`read-only` (snapshot sem lock). **Risco:** chave monotônica (`BIGSERIAL`, timestamp) concentra as escritas na última faixa de chave = hotspot — o mesmo fenômeno da partição quente no Kafka (aqui a partição 1 ficou com 0 mensagens e a 0 com 62). **Mitigação:** prefixo de hash/shard (`empresa_id` + hash, ou sequence `BIT_REVERSED_POSITIVE`), pagando com índice secundário para busca por `id`. Para domínio single-region e volume moderado, Postgres resolve — só troco com requisito concreto.
 
+## Datadog / observabilidade (praticado)
+
+**Encanamento:** app -> `/actuator/prometheus` (OpenMetrics, via `micrometer-registry-prometheus`) -> coletor -> painel. No Datadog: `micrometer-registry-datadog` -> Agent (DogStatsD) -> Datadog. O Agent é quem fala com a internet; a aplicação nunca precisa de saída externa.
+
+**Quatro pilares:** métricas (números no tempo), logs (texto estruturado, caro em volume), APM/traces (`-javaagent` instrumenta HTTP/JDBC/Kafka sem código), monitores (regra sobre métrica/log). `trace_id` no MDC é o que liga log a trace.
+
+**O que monitorar aqui, em ordem:** LAG por partição (consumidor travado/lento); taxa de status 4 por empresa (falha de negócio); tamanho e crescimento da DLT (incidente silencioso: nada falha e o evento morreu); p99 do processamento (estoura `max.poll.interval.ms` -> rebalance); taxa de rebalance; taxa de status 5 (duplicata). "Health UP não é negócio saudável": consumidor em retry com LAG crescendo é readiness UP e negócio degradado.
+
+**Métricas de infraestrutura x de negócio:** Micrometer já publica as do cliente Kafka (`kafka.consumer.fetch.manager.records.lag`, rebalance, latência HTTP por `uri` template). O que **só a aplicação sabe** é `webhook.eventos{resultado="sucesso|duplicado|falha|reentrega"}` — counter incrementado **depois do commit** (dentro da transação contaria evento que sofreu rollback).
+
+**Counter x gauge x tag:** counter é cumulativo (painel deriva `Δ/Δt`); gauge é instantâneo (LAG, memória); tag é dimensão e cada combinação vira série cobrada — por isso `resultado`/`status` sim, `empresa` não (empresa vai para log/dashboard de negócio).
+
+**Prática feita:** simulador com HMAC em Python (`scripts/simular-carga.py`: taxa, % duplicado, % falha) e painel Streamlit (`scripts/painel.py`) lendo o endpoint a cada 2 s. Carga de 15 req/s com 10% de falha mostrou `eventos/s 7.8` e `falhas/min 39` — e cada falha bloqueia a partição ~3 s (head-of-line blocking do retry bloqueante, agora visível em número).
+
 ## Ainda a preparar (itens 4 e 5 do plano)
-- ~~SQL complexo~~ e ~~Spring Boot~~: feitos e registrados acima (`@ConfigurationProperties`, Actuator/health, profiles, proxy de `@Transactional` com teste).
-- Datadog: métricas, logs, APM/traces, monitores/alertas; o que monitorar neste sistema (lag do consumer, taxa de erro, tamanho da DLT).
+- ~~SQL complexo~~, ~~Spring Boot~~, ~~GCP~~ e ~~Datadog~~: feitos e registrados acima.
 - Kubernetes: Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; como o consumer group escala com réplicas até o nº de partições.
 - CI/CD: Jenkins (pipeline), Bitbucket, Spinnaker (deploy), Docker.
 - Playbook final de perguntas e respostas + simulado.

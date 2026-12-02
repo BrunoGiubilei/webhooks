@@ -18,7 +18,7 @@
 - [x] **Item 1 — JUnit + Mockito:** segredo do controller via `@Value("${webhook.segredo}")`; 3 testes (assinatura válida publica com a chave composta e retorna 202; assinatura inválida retorna 401 e `verifyNoInteractions(kafka)`; body adulterado retorna 401). Passando.
 - [x] **Item 2 — Postgres + consumidor idempotente:** Postgres 16 no compose (porta host **5433**), tabela `webhook`, `ProcessadorWebhook`. Validado com reset de offsets (`--to-earliest`): tabela ficou com 38 linhas (35 status 3, 3 status 5) e a contagem **não mudou** após o segundo reprocessamento do tópico inteiro.
 - [x] **Item 3 — Retry + DLQ + status 4:** `DefaultErrorHandler` com `FixedBackOff(1000ms, 2)` (3 execuções, bloqueante = preserva a ordem por chave); esgotado, `DeadLetterPublishingRecoverer` publica em **`webhooks-dlt`** (sufixo `-dlt` da Spring Kafka 4.x) e `RegistradorFalha` grava status 4 em `REQUIRES_NEW`. Validado: 3 tentativas no log, mensagem na DLT com headers `kafka_dlt-original-*`, linha status 4 com `tentativas = 3`, LAG 0 (offset confirmado), nenhuma linha status 2/3 do evento com falha (rollback provado).
-- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). Faltam: GCP (Pub/Sub x Kafka, Dataflow, Spanner), Datadog, Kubernetes (Deployment, probes, HPA), CI/CD.
+- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. Faltam: Kubernetes (Deployment, probes, HPA) e CI/CD.
 - [ ] **Item 5 — Simulado de entrevista** e **playbook final** de perguntas e respostas (consolidar `docs/ENTREVISTA.md`).
 - Opcional/melhorias já discutidas: teste de `ProcessadorWebhook` (Mockito com `JdbcTemplate` ou Testcontainers); `@WebMvcTest` para o 400 de header ausente; atraso do listener por propriedade (`webhook.atraso-ms`) em vez de `Thread.sleep` comentado; empresa/erp/evento como **headers do Kafka** em vez de colados na chave (`split("_", 3)` é frágil); padrão **outbox** quando houver dual write.
 
@@ -45,6 +45,9 @@
 | Detalhe do health só no perfil `local` | `show-details: always` expõe nome de banco e topologia; em produção fica `never` ou `when-authorized`. Precedência: linha de comando > env var > `application-{perfil}.yml` > `application.yml`. |
 | Não usar Actuator como health do consumidor | O Spring Boot **não tem** `KafkaHealthIndicator` (conferido nos jars 4.2.0). `/actuator/health` fica `UP` com o broker parado — provado com `docker compose stop kafka`. Consumidor se monitora por LAG, tamanho da DLT, status 4 e taxa de erro. |
 | `@Transactional` provado por teste (`transacao/ExemploTransacaoTest`) | Auto-invocação não passa pelo proxy (`REQUIRES_NEW` ignorado); chamada de outro bean suspende a transação de fora; exceção checked comita sem `rollbackFor`. É a explicação de por que o status 4 é gravado em bean separado. |
+| Métrica registrada **depois** do commit (`ResultadoWebhook` devolvido pelo processador) | Counter incrementado dentro da transação conta evento que sofreu rollback. Quem conta é o listener (transação já comitou) e o recoverer (após o `REQUIRES_NEW`). |
+| Tag só com `resultado`/`status`, nunca `empresa` | Cardinalidade: cada tag vira série nova e é cobrada. Empresa fica para log/dashboard de negócio. |
+| Métricas de infraestrutura x de negócio | Micrometer já entrega lag, rebalance e latência HTTP; `webhook.eventos` só a aplicação sabe. O painel deriva taxa do counter (cumulativo) e plota o gauge direto (instantâneo). |
 
 Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
@@ -86,13 +89,12 @@ Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (u
 
 ## PRÓXIMO PASSO — Item 4: estudo para a entrevista
 
-Entrevista em **29/12/2026** (≈4 semanas). Sugestão de ordem, ligando cada tema a algo deste projeto:
+Entrevista em **29/12/2026**. Feitos: SQL, Spring Boot a fundo, GCP e Datadog/observabilidade. Ordem sugerida para o que falta, ligando cada tema a algo deste projeto:
 
 1. ~~**SQL complexo**~~ e ~~**Spring Boot a fundo**~~: feitos (ver item 4 acima).
-2. **GCP (próximo):** Pub/Sub x Kafka (ack, ordem, DLQ, noção de `ackDeadline` x offset/commit), Dataflow (Beam, batch x streaming, windowing), Spanner (consistência global, interleaving, TrueTime) — mapear cada um para o equivalente que ele já usou.
-3. **Datadog:** métricas/logs/APM; o que monitorar aqui (`consumer lag`, taxa de erro, tamanho e crescimento da DLT, latência do processamento, status 4 por empresa). Ligar com o Streamlit da UP Vendas.
-4. **Kubernetes:** Deployment, Service, probes (liveness/readiness — já visíveis em `/actuator/health/liveness` e `/readiness`), HPA, ConfigMap/Secret; por que o consumidor escala no máximo até o nº de partições (3 aqui).
-5. **CI/CD:** Jenkins pipeline, Bitbucket, Spinnaker, Docker.
+2. ~~**GCP**~~ e ~~**Datadog**~~: feitos e registrados em `docs/ENTREVISTA.md`.
+3. **Kubernetes (próximo):** Deployment, Service, probes (liveness/readiness — já visíveis em `/actuator/health/liveness` e `/readiness`), HPA, ConfigMap/Secret; por que o consumidor escala no máximo até o nº de partições (3 aqui).
+4. **CI/CD:** Jenkins pipeline, Bitbucket, Spinnaker, Docker.
 
 Depois: item 5 — simulado + playbook final.
 
@@ -124,3 +126,7 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - `/actuator/health` **não** olha o Kafka (não existe `KafkaHealthIndicator` no Boot 4.2). Health `UP` com broker parado é o esperado; confirmei parando o container.
 - `ExemploTransacaoTest` usa o Postgres de `localhost:5433`: `./mvnw test` sem `docker compose up -d` falha nesse arquivo. `./mvnw -Dtest='!ExemploTransacaoTest' test` roda o resto. Melhoria futura: Testcontainers.
 - Teste que grava no banco precisa limpar em `@BeforeEach` **e** `@AfterEach` — como `@SpringBootTest` não é transacional, o teste que comita deixa linha para trás.
+- `kafka_consumer_fetch_manager_records_lag_max` é **gauge por partição** e fica `NaN` enquanto a partição não tiver fetch: `NaN` não é zero, é "nunca medido" (buraco no gráfico). `records_consumed_rate` é EWMA (decai), não é "taxa agora" — para taxa, derive do counter.
+- `json.dumps` do Python gera `{"falhar": true}` (com espaço) e o `ProcessadorWebhook` procura a substring exata `"falhar":true`: o evento de falha virou sucesso. No simulador, use `separators=(",", ":")`. Defeito de desenho real: decisão de negócio por substring de string crua é frágil.
+- `while True` em script Streamlit **trava os widgets** (o rerun só acontece quando o script termina). Use `@st.fragment(run_every=...)`. Para testar painel sem navegador: `streamlit.testing.v1.AppTest`.
+- `python3 -m venv` falha no Mint/Ubuntu 24 sem `sudo apt install python3.12-venv` (falta `ensurepip`).

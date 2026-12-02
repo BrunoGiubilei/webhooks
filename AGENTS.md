@@ -49,11 +49,14 @@ webhooks/
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
-    │   └── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
+    │   ├── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
+    │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)
+    │   └── MetricasWebhook.java      (counter webhook.eventos{resultado})
     ├── main/resources/application.yml
-    ├── main/resources/application-local.yml (só perfil local: show-details do health)
-    └── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
-                                              transacao/ExemploTransacaoTest — este usa o Postgres)
+    ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
+    ├── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
+    │                                          MetricasWebhookTest, transacao/ExemploTransacaoTest)
+    └── scripts/simular-carga.py, scripts/painel.py (venv em .venv, Streamlit)
 ```
 
 ## Convenções

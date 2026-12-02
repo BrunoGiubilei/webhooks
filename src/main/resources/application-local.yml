@@ -2,6 +2,11 @@
 #   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 # ou SPRING_PROFILES_ACTIVE=local
 management:
+  endpoints:
+    web:
+      exposure:
+        # lista substitui a do application.yml (nao faz merge)
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: always   # estudo local: mostra o detalhe de cada componente

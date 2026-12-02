@@ -125,6 +125,18 @@ curl -s localhost:8080/actuator/prometheus | grep records_lag_max
 ./.venv/bin/streamlit run scripts/painel.py
 ```
 
+## Cenarios guiados (menu)
+```bash
+./scripts/cenarios.sh          # menu: 1 base, 2 sobrecarga, 3 consumidor morto,
+                               #       4 falha em massa, 5 so duplicata, 6 situacao, 7 restaurar
+./scripts/cenarios.sh 3        # roda direto
+DURACAO=10 ./scripts/cenarios.sh 2   # encurta a carga (teste do script)
+
+# o script: sobe kafka/postgres, sobe/para a app (com e sem consumidor),
+# roda o simulador, mostra LAG, metricas e contagem por status no fim.
+# log da app em app-cenario.log
+```
+
 ## Postgres
 ```bash
 docker compose exec postgres psql -U webhooks -d webhooks            # interativo

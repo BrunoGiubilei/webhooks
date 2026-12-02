@@ -13,3 +13,11 @@ webhook:
   retry:
     intervalo-ms: 1000
     max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execuções
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always   # estudo local: mostra o detalhe de cada componente

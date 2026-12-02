@@ -44,12 +44,16 @@ webhooks/
 └── src/
     ├── main/java/dev/bruno/webhookreceiver/
     │   ├── WebhookReceiverApplication.java
-    │   ├── KafkaConfig.java          (tópico "webhooks", 3 partições)
+    │   ├── KafkaConfig.java          (tópicos "webhooks"/"webhooks-dlt", 3 partições; DefaultErrorHandler)
     │   ├── WebhookController.java    (POST /webhooks; HMAC; publica no Kafka)
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
-    │   └── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
+    │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
+    │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
+    │   └── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
     ├── main/resources/application.yml
-    └── test/java/dev/bruno/webhookreceiver/WebhookControllerTest.java
+    ├── main/resources/application-local.yml (só perfil local: show-details do health)
+    └── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
+                                              transacao/ExemploTransacaoTest — este usa o Postgres)
 ```
 
 ## Convenções

@@ -137,6 +137,8 @@ DURACAO=10 ./scripts/cenarios.sh 2   # encurta a carga (teste do script)
 # o script: sobe kafka/postgres, sobe/para a app (com e sem consumidor),
 # roda o simulador, mostra LAG, metricas e contagem por status no fim.
 # log da app em app-cenario.log
+# ao iniciar cada cenario ele escreve app-cenario.marco, e o painel zera o
+# historico ao detectar o arquivo novo (pico de 600 req/s nao achata teste de 6)
 ```
 
 ## Postgres

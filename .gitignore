@@ -33,6 +33,7 @@ build/
 .vscode/
 app.log
 app-cenario.log
+app-cenario.marco
 
 ### Python (painel de metricas) ###
 .venv/

@@ -87,7 +87,9 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 
 **Counter x gauge x tag:** counter é cumulativo (painel deriva `Δ/Δt`); gauge é instantâneo (LAG, memória); tag é dimensão e cada combinação vira série cobrada — por isso `resultado`/`status` sim, `empresa` não (empresa vai para log/dashboard de negócio).
 
-**Prática feita:** simulador com HMAC em Python (`scripts/simular-carga.py`: taxa, % duplicado, % falha) e painel Streamlit (`scripts/painel.py`) lendo o endpoint a cada 2 s. Carga de 15 req/s com 10% de falha mostrou `eventos/s 7.8` e `falhas/min 39` — e cada falha bloqueia a partição ~3 s (head-of-line blocking do retry bloqueante, agora visível em número).
+**Prática feita:** simulador com HMAC em Python (`scripts/simular-carga.py`: taxa, threads, % duplicado, % falha) e painel Streamlit (`scripts/painel.py`) lendo o endpoint a cada 2 s. Carga de 15 req/s com 10% de falha mostrou `eventos/s 7.8` e `falhas/min 39` — e cada falha bloqueia a partição ~3 s (head-of-line blocking do retry bloqueante, agora visível em número). Medição de capacidade: o consumidor acompanha ~200 req/s; a partir de ~600 req/s (16 threads) o LAG cresce e drena quando a carga para. Cenários guiados em `scripts/cenarios.sh`.
+
+**Leitura de painel (erro comum):** janela fixa com escala variável esconde um teste pequeno depois de um pico grande — 600 req/s achata 6 eventos. O que se faz no mercado: recortar a janela para o período do incidente e anotar o evento (deploy marker). Aqui: janela em segundos + `app-cenario.marco`, que zera o histórico a cada cenário. E lembrar: `TRUNCATE` no banco não zera counter do Micrometer — métrica não volta atrás, banco sim.
 
 ## Ainda a preparar (itens 4 e 5 do plano)
 - ~~SQL complexo~~, ~~Spring Boot~~, ~~GCP~~ e ~~Datadog~~: feitos e registrados acima.

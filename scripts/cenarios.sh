@@ -106,10 +106,16 @@ mostrar_banco() {
 
 duracao() { echo "${DURACAO:-$1}"; }
 
+marcar_cenario() {
+    # o painel observa o mtime deste arquivo e zera o historico
+    echo "$*" > app-cenario.marco
+}
+
 # ---------------------------------------------------------------- cenarios
 
 cenario_1() {
     titulo "1. Linha de base (carga que o consumidor acompanha)"
+    marcar_cenario "1. Linha de base"
     passo "carga de 10 req/s por $(duracao 40)s, sem eventos que falham"
     aviso "no painel espere: eventos/s perto de 10, sucesso dominando,"
     aviso "duplicado em degraus (13%), lag = 0, latencia em milissegundos"
@@ -123,6 +129,7 @@ cenario_1() {
 
 cenario_2() {
     titulo "2. Sobrecarga (carga acima da capacidade)"
+    marcar_cenario "2. Sobrecarga"
     passo "carga de 600 req/s com 16 threads por $(duracao 20)s"
     aviso "medido aqui: o consumidor acompanha ~200 req/s e comeca a atrasar perto de 600"
     aviso "no painel espere: eventos/s saturando abaixo de 600 e lag subindo em forma"
@@ -137,6 +144,7 @@ cenario_2() {
 
 cenario_3() {
     titulo "3. Consumidor morto (fila crescendo com o sistema saudavel)"
+    marcar_cenario "3. Consumidor morto"
     aviso "aqui o controller continua aceitando (202) e o consumidor NAO sobe:"
     aviso "no painel espere eventos/s = 0 e lag subindo; health continua UP"
     iniciar_app "--spring.kafka.listener.auto-startup=false" || return 1
@@ -160,6 +168,7 @@ cenario_3() {
 
 cenario_4() {
     titulo "4. Falha em massa (retry bloqueante e DLT)"
+    marcar_cenario "4. Falha em massa"
     passo "carga de 10 req/s por $(duracao 30)s com 40% de eventos que sempre falham"
     aviso "no painel espere: falhas/min alto e lag subindo, porque cada falha"
     aviso "segura a particao por ~3s (2 retries + backoff de 1s)"
@@ -181,6 +190,7 @@ cenario_4() {
 
 cenario_5() {
     titulo "5. So duplicata (segunda camada de idempotencia)"
+    marcar_cenario "5. So duplicata"
     passo "carga de 5 req/s por $(duracao 30)s, 100% duplicado, sem falhas"
     aviso "no painel espere: duplicado dominando, sucesso quase zerado depois"
     aviso "dos primeiros eventos; nenhuma linha nova com status 3 no banco"

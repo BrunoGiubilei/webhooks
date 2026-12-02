@@ -13,6 +13,7 @@ gauge e instantaneo (plota direto). Tag e dimensao: aqui so usamos
 import datetime as dt
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -20,6 +21,20 @@ import streamlit as st
 st.set_page_config(page_title="Webhooks — metricas", layout="wide")
 
 CONTADORES = ["sucesso", "duplicado", "falha", "reentrega", "consumo", "http_webhooks"]
+
+# O scripts/cenarios.sh escreve aqui quando comeca um cenario. O painel usa o
+# mtime para zerar o historico: assim um pico de 600 req/s nao achata o teste
+# seguinte de 6 eventos (a janela antiga nao fica "dominando" o grafico).
+MARCO = Path(__file__).resolve().parent.parent / "app-cenario.marco"
+
+
+def ler_marco():
+    if not MARCO.exists():
+        return None, ""
+    try:
+        return MARCO.stat().st_mtime, MARCO.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None, ""
 
 
 def ler_metricas(url: str) -> dict:
@@ -84,30 +99,45 @@ st.caption("Os mesmos numeros que iriam para o Datadog, lidos de /actuator/prome
 with st.sidebar:
     url = st.text_input("Endpoint", "http://localhost:8080/actuator/prometheus")
     intervalo = st.slider("Atualizar a cada (s)", 1, 10, 2)
-    janela_min = st.slider("Janela (min)", 1, 30, 5)
+    janela_s = st.select_slider(
+        "Janela",
+        options=[30, 60, 120, 300, 900],
+        value=120,
+        format_func=lambda s: f"{s}s" if s < 60 else f"{s // 60} min",
+        help="Janela curta deixa visivel um teste pequeno logo depois de um pico grande",
+    )
     if st.button("Limpar historico"):
         st.session_state.historico = []
 
 
-def coletar(url: str, janela_min: int) -> list:
+def coletar(url: str, janela_s: int) -> list:
     """Guarda uma amostra por execucao; o historico vive na sessao."""
     amostra = {"ts": dt.datetime.now(), **ler_metricas(url)}
     historico = st.session_state.setdefault("historico", [])
     historico.append(amostra)
-    limite = amostra["ts"] - dt.timedelta(minutes=janela_min)
+    limite = amostra["ts"] - dt.timedelta(seconds=janela_s)
     st.session_state.historico = [a for a in historico if a["ts"] >= limite]
     return st.session_state.historico
 
 
 @st.fragment(run_every=f"{intervalo}s")
 def painel():
+    mtime, nome_cenario = ler_marco()
+    if mtime is not None and mtime != st.session_state.get("marco_mtime"):
+        # cenario novo comecou: comeca o grafico do zero
+        st.session_state.historico = []
+        st.session_state.marco_mtime = mtime
+
     erro = None
     try:
-        historico = coletar(url, janela_min)
+        historico = coletar(url, janela_s)
     except (urllib.error.URLError, TimeoutError, OSError) as excecao:
         # App fora do ar: mantem o grafico do historico e avisa, em vez de apagar a tela.
         historico = st.session_state.get("historico", [])
         erro = f"nao consegui ler {url}: {excecao}"
+
+    if nome_cenario:
+        st.caption(f"cenario em curso: **{nome_cenario}**")
 
     if len(historico) < 2:
         if erro:
@@ -141,7 +171,7 @@ def painel():
     st.line_chart(tabela[["latencia_max"]])
 
     st.caption(f"ultima leitura {historico[-1]['ts'].strftime('%H:%M:%S')} · "
-               f"{len(historico)} amostras · janela {janela_min} min")
+               f"{len(historico)} amostras · janela {janela_s}s")
 
 
 painel()

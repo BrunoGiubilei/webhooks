@@ -21,9 +21,12 @@ class ProcessadorWebhook {
     /**
      * Registro + processamento na MESMA transação: se algo falhar, o insert
      * some junto (rollback) e o Kafka reentrega a mensagem.
+     *
+     * <p>Retorna o resultado para quem chamou (o listener) registrar a métrica
+     * já com a transação confirmada.
      */
     @Transactional
-    public void processar(String chave, int particao, long offset, String body) {
+    public ResultadoWebhook processar(String chave, int particao, long offset, String body) {
         // chave = empresa_erp_evento (limit 3 porque o evento pode ter "_", ex.: NOTA_FISCAL)
         String[] partes = chave.split("_", 3);
         String empresa = partes[0];
@@ -52,7 +55,7 @@ class ProcessadorWebhook {
 
         if (inseridos.isEmpty()) {
             System.out.printf("reentrega ignorada: partição=%d offset=%d%n", particao, offset);
-            return;
+            return ResultadoWebhook.REENTREGA;
         }
 
         // Falha simulada (didática): exercita retry, DLQ e status 4.
@@ -62,7 +65,7 @@ class ProcessadorWebhook {
         }
         if (status == 5) {
             System.out.printf("duplicado de negócio (status 5): %s%n", chave);
-            return;
+            return ResultadoWebhook.DUPLICADO;
         }
 
         // Aqui entraria o trabalho real (chamar o ERP, etc.). Por enquanto, simulado.
@@ -70,6 +73,7 @@ class ProcessadorWebhook {
                 UPDATE webhook SET status = 3, response = 'ok', atualizado_em = now()
                 WHERE id = ?
                 """, inseridos.get(0));
+        return ResultadoWebhook.SUCESSO;
     }
 
     static String sha256(String texto) {

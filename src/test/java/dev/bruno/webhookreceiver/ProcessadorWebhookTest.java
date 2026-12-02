@@ -46,8 +46,9 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
 
+        assertThat(resultado).isEqualTo(ResultadoWebhook.REENTREGA);
         verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
 
@@ -58,8 +59,9 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
 
-        processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
 
+        assertThat(resultado).isEqualTo(ResultadoWebhook.DUPLICADO);
         verify(jdbc).query(contains("INSERT INTO webhook"), any(RowMapper.class),
                 any(Object[].class));
         verify(jdbc, never()).update(anyString(), any(Object[].class));
@@ -72,8 +74,9 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
 
-        processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
 
+        assertThat(resultado).isEqualTo(ResultadoWebhook.SUCESSO);
         verify(jdbc).update(contains("status = 3"), eq(42L));
     }
 

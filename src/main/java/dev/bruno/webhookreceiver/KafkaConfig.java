@@ -33,6 +33,7 @@ class KafkaConfig {
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka,
                                      RegistradorFalha registrador,
+                                     MetricasWebhook metricas,
                                      WebhookProperties props) {
         var publicadorDlt = new DeadLetterPublishingRecoverer(kafka);
         long intervalo = props.retry().intervaloMs();
@@ -44,6 +45,8 @@ class KafkaConfig {
         ConsumerRecordRecoverer registraEApublica = (registro, ex) -> {
             publicadorDlt.accept(registro, ex);
             registrador.registrar(registro, (int) tentativas + 1, ex);
+            // registrar() é REQUIRES_NEW: ao retornar, a transação já comitou.
+            metricas.registrar(ResultadoWebhook.FALHA);
         };
 
         var handler = new DefaultErrorHandler(registraEApublica, new FixedBackOff(intervalo, tentativas));

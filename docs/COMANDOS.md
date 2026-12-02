@@ -84,6 +84,25 @@ docker exec -it $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
 pkill -9 -f "[W]ebhookReceiverApplication"
 ```
 
+## Parar SÓ o consumidor (controller continua aceitando)
+```bash
+# mata a app inteira, sobe sem consumidor: POST /webhooks segue dando 202,
+# o grupo fica sem membros e o LAG cresce (é o experimento 3 do painel)
+pkill -f "[W]ebhookReceiverApplication"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local \
+  -Dspring-boot.run.arguments=--spring.kafka.listener.auto-startup=false
+
+# gerar carga com o consumidor parado e ver o atraso acumular
+./scripts/simular-carga.py --taxa 5 --segundos 8 --sem-falhas
+KAFKA=$(docker ps -qf ancestor=apache/kafka:3.9.0)
+docker exec $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group processador-webhooks
+
+# subir normal: o lag drena e webhook_eventos_total mostra o que estava na fila
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+curl -s localhost:8080/actuator/prometheus | grep -E 'records_consumed_total|webhook_eventos_total'
+```
+
 ## Metricas, simulador de carga e painel
 ```bash
 # dependencias Python (uma vez; precisa de python3.12-venv instalado)

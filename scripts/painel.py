@@ -101,15 +101,23 @@ def coletar(url: str, janela_min: int) -> list:
 
 @st.fragment(run_every=f"{intervalo}s")
 def painel():
+    erro = None
     try:
         historico = coletar(url, janela_min)
-    except (urllib.error.URLError, TimeoutError, OSError) as erro:
-        st.error(f"nao consegui ler {url}: {erro}")
-        return
+    except (urllib.error.URLError, TimeoutError, OSError) as excecao:
+        # App fora do ar: mantem o grafico do historico e avisa, em vez de apagar a tela.
+        historico = st.session_state.get("historico", [])
+        erro = f"nao consegui ler {url}: {excecao}"
 
     if len(historico) < 2:
-        st.info("coletando a primeira amostra...")
+        if erro:
+            st.error(erro)
+        else:
+            st.info("coletando a primeira amostra...")
         return
+
+    if erro:
+        st.error(erro)
 
     tabela = pd.DataFrame(historico).set_index("ts")
     segundos = tabela.index.to_series().diff().dt.total_seconds()

@@ -15,12 +15,54 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Webhooks — metricas", layout="wide")
 
 CONTADORES = ["sucesso", "duplicado", "falha", "reentrega", "consumo", "http_webhooks"]
+
+# Cores fixas por serie: o significado do resultado manda na cor, nao a ordem
+# das colunas (o padrao do Streamlit pintava "sucesso" de vermelho).
+CORES_EVENTOS = {
+    "sucesso": "#2e7d32",            # verde
+    "duplicado": "#f9a825",          # ambar
+    "falha": "#c62828",              # vermelho
+    "reentrega tecnica": "#1565c0",  # azul
+}
+CORES_LAG = {"lag": "#6a1b9a"}       # roxo
+CORES_LATENCIA = {"latencia max": "#00695c"}  # verde-petroleo
+
+
+def grafico_linhas(tabela: pd.DataFrame, cores: dict, escala: str = "linear", altura: int = 280):
+    """Linhas com cor fixa por serie, legenda e tooltip."""
+    dados = tabela.reset_index().melt(id_vars="ts", var_name="serie", value_name="valor")
+    eixo_y = alt.Y(
+        "valor:Q",
+        title=None,
+        scale=alt.Scale(type="log" if escala == "log" else "linear",
+                        zero=escala != "log"),
+    )
+    return (
+        alt.Chart(dados)
+        .mark_line(strokeWidth=2)
+        .encode(
+            x=alt.X("ts:T", title=None),
+            y=eixo_y,
+            color=alt.Color(
+                "serie:N",
+                title=None,
+                scale=alt.Scale(domain=list(cores), range=list(cores.values())),
+            ),
+            tooltip=[
+                alt.Tooltip("ts:T", title="hora", format="%H:%M:%S"),
+                alt.Tooltip("serie:N", title="serie"),
+                alt.Tooltip("valor:Q", title="valor", format=".2f"),
+            ],
+        )
+        .properties(height=altura)
+    )
 
 # O scripts/cenarios.sh escreve aqui quando comeca um cenario. O painel usa o
 # mtime para zerar o historico: assim um pico de 600 req/s nao achata o teste
@@ -108,6 +150,12 @@ with st.sidebar:
     )
     if st.button("Limpar historico"):
         st.session_state.historico = []
+    escala = st.radio(
+        "Escala do eixo Y",
+        ["linear", "log"],
+        horizontal=True,
+        help="log deixa um teste de 6 eventos visivel ao lado de um pico de 600",
+    )
 
 
 def coletar(url: str, janela_s: int) -> list:
@@ -153,7 +201,14 @@ def painel():
     segundos = tabela.index.to_series().diff().dt.total_seconds()
     # counter -> taxa: d(valor)/dt. O primeiro ponto vira 0.
     taxas = tabela[CONTADORES].diff().div(segundos, axis=0).fillna(0)
-    eventos_por_s = taxas[["sucesso", "duplicado", "falha", "reentrega"]].clip(lower=0)
+    eventos_por_s = (
+        taxas[["sucesso", "duplicado", "falha", "reentrega"]]
+        .clip(lower=0)
+        .rename(columns={"reentrega": "reentrega tecnica"})
+    )
+    if escala == "log":
+        # log(0) nao existe: poe um piso visual para a serie nao sumir
+        eventos_por_s = eventos_por_s.mask(eventos_por_s <= 0, 0.01)
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("eventos/s", f"{eventos_por_s.iloc[-1].sum():.1f}")
@@ -162,13 +217,25 @@ def painel():
     c4.metric("latencia max (s)", f"{tabela['latencia_max'].iloc[-1]:.3f}")
 
     st.subheader("Eventos por segundo, por resultado (derivado do counter)")
-    st.line_chart(eventos_por_s.rename(columns={"reentrega": "reentrega tecnica"}))
+    st.altair_chart(
+        grafico_linhas(eventos_por_s, CORES_EVENTOS, escala),
+        width="stretch",
+    )
 
     st.subheader("Lag do consumidor (gauge: soma das particoes com leitura)")
-    st.line_chart(tabela[["lag_total"]])
+    st.altair_chart(
+        grafico_linhas(tabela[["lag_total"]].rename(columns={"lag_total": "lag"}), CORES_LAG),
+        width="stretch",
+    )
 
     st.subheader("Latencia maxima do POST /webhooks (s)")
-    st.line_chart(tabela[["latencia_max"]])
+    st.altair_chart(
+        grafico_linhas(
+            tabela[["latencia_max"]].rename(columns={"latencia_max": "latencia max"}),
+            CORES_LATENCIA,
+        ),
+        width="stretch",
+    )
 
     st.caption(f"ultima leitura {historico[-1]['ts'].strftime('%H:%M:%S')} · "
                f"{len(historico)} amostras · janela {janela_s}s")

@@ -119,7 +119,9 @@ curl -s localhost:8080/actuator/prometheus | grep records_lag_max
 # carga simulada: 15 req/s por 60 s, 10% duplicado, 5% falha
 ./scripts/simular-carga.py --taxa 15 --segundos 60 --pct-duplicado 10 --pct-falha 5
 ./scripts/simular-carga.py --sem-falhas        # consumidor acompanha a carga
+./scripts/simular-carga.py --taxa 600 --threads 16 --segundos 20   # acima da capacidade: lag sobe
 ./scripts/simular-carga.py --taxa 30 --empresas 5 --segundos 0   # 0 = ate Ctrl+C
+# medido nesta maquina: o consumidor acompanha ~200 req/s; a partir de ~600 o lag cresce
 
 # painel (outro terminal): http://localhost:8501
 ./.venv/bin/streamlit run scripts/painel.py

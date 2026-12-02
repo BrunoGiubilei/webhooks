@@ -123,12 +123,13 @@ cenario_1() {
 
 cenario_2() {
     titulo "2. Sobrecarga (carga acima da capacidade)"
-    passo "carga de 200 req/s por $(duracao 20)s"
-    aviso "no painel espere: eventos/s saturando abaixo de 200 e lag subindo"
-    aviso "em forma de morro; depois que a carga para, o lag volta a zero sozinho"
+    passo "carga de 600 req/s com 16 threads por $(duracao 20)s"
+    aviso "medido aqui: o consumidor acompanha ~200 req/s e comeca a atrasar perto de 600"
+    aviso "no painel espere: eventos/s saturando abaixo de 600 e lag subindo em forma"
+    aviso "de morro; quando a carga para, o lag volta a zero sozinho"
     iniciar_app || return 1
     verificar_painel
-    simular --taxa 200 --segundos "$(duracao 20)"
+    simular --taxa 600 --threads 16 --segundos "$(duracao 20)" --sem-falhas
     passo "carga encerrada; observando o consumidor drenar a fila"
     for _ in 1 2 3 4 5 6; do sleep 5; mostrar_lag; done
     passo "cenario 2 concluido"

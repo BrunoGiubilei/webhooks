@@ -9,6 +9,7 @@ Gera tres tipos de trafego, para exercitar os tres resultados da metrica:
 
 Uso:
     ./scripts/simular-carga.py --taxa 10 --segundos 60
+    ./scripts/simular-carga.py --taxa 300 --threads 8 --segundos 30
     ./scripts/simular-carga.py --taxa 30 --segundos 120 --empresas 5
     ./scripts/simular-carga.py --sem-falhas          # consumidor acompanha a carga
 
@@ -21,6 +22,7 @@ import hmac
 import json
 import random
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -51,17 +53,114 @@ def enviar(url: str, segredo: str, empresa: str, erp: str, evento: str, body: by
             return resposta.status
     except urllib.error.HTTPError as erro:
         return erro.code
-    except urllib.error.URLError as erro:
+    except urllib.error.URLError:
         return -1  # aplicacao fora do ar
     except Exception:
         return -2
+
+
+class Estatisticas:
+    """Contadores compartilhados entre as threads (uma thread principal imprime)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.enviado = 0
+        self.ok = 0
+        self.unauth = 0
+        self.erro = 0
+        self.por_tipo = {tipo: 0 for tipo in TIPOS}
+
+    def registrar(self, tipo: str, status: int) -> None:
+        with self._lock:
+            self.enviado += 1
+            self.por_tipo[tipo] += 1
+            if status == 202:
+                self.ok += 1
+            elif status == 401:
+                self.unauth += 1
+            else:
+                self.erro += 1
+
+    def retrato(self):
+        with self._lock:
+            return self.enviado, self.ok, self.unauth, self.erro, dict(self.por_tipo)
+
+
+class PoolDuplicados:
+    """Bodies ja aceitos, usados para gerar duplicata de negocio."""
+
+    def __init__(self, limite: int = 500):
+        self._lock = threading.Lock()
+        self._itens = []
+        self._limite = limite
+
+    def adicionar(self, empresa: str, body: bytes) -> None:
+        with self._lock:
+            self._itens.append((empresa, body))
+            if len(self._itens) > self._limite:
+                self._itens.pop(0)
+
+    def sortear(self):
+        with self._lock:
+            return random.choice(self._itens) if self._itens else None
+
+
+def escolher_tipo(args) -> str:
+    sorteio = random.randint(1, 100)
+    if args.sem_falhas:
+        return "duplicado" if sorteio <= args.pct_duplicado else "novo"
+    if sorteio <= args.pct_falha:
+        return "falha"
+    if sorteio <= args.pct_falha + args.pct_duplicado:
+        return "duplicado"
+    return "novo"
+
+
+def trabalhar(args, empresas, pool, estatisticas, parar) -> None:
+    taxa_por_thread = args.taxa / args.threads
+    intervalo = 1.0 / taxa_por_thread if taxa_por_thread > 0 else 0.0
+
+    while not parar.is_set():
+        ciclo = time.monotonic()
+        empresa = random.choice(empresas)
+        tipo = escolher_tipo(args)
+
+        if tipo == "duplicado":
+            sorteado = pool.sortear()
+            if sorteado is not None:
+                empresa, body = sorteado
+            else:
+                tipo = "novo"
+                body = json.dumps(
+                    {"pedido": str(uuid.uuid4()), "data": time.strftime("%Y-%m-%dT%H:%M:%SZ")}
+                ).encode()
+        elif tipo == "falha":
+            # separators sem espaco: o processador procura a substring exata "falhar":true
+            body = json.dumps(
+                {"falhar": True, "id": str(uuid.uuid4())}, separators=(",", ":")
+            ).encode()
+        else:
+            body = json.dumps(
+                {"pedido": str(uuid.uuid4()), "data": time.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            ).encode()
+
+        status = enviar(args.url, args.segredo, empresa, args.erp, args.evento, body)
+        estatisticas.registrar(tipo, status)
+
+        if status == 202 and tipo == "novo":
+            pool.adicionar(empresa, body)
+
+        espera = intervalo - (time.monotonic() - ciclo)
+        if espera > 0:
+            parar.wait(espera)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Simula carga de webhooks assinados")
     parser.add_argument("--url", default="http://localhost:8080/webhooks")
     parser.add_argument("--segredo", default="troque-isto")
-    parser.add_argument("--taxa", type=float, default=10.0, help="requisicoes por segundo")
+    parser.add_argument("--taxa", type=float, default=10.0, help="requisicoes por segundo (total)")
+    parser.add_argument("--threads", type=int, default=1, help="threads concorrentes")
     parser.add_argument("--segundos", type=int, default=60, help="0 = roda ate Ctrl+C")
     parser.add_argument("--empresas", type=int, default=3, help="quantidade de empresas")
     parser.add_argument("--evento", default="VENDAS")
@@ -74,87 +173,51 @@ def main() -> int:
 
     if args.semente is not None:
         random.seed(args.semente)
+    args.threads = max(1, args.threads)
 
     empresas = [f"empresa{chr(ord('A') + i)}" for i in range(max(1, args.empresas))]
-    pool_duplicados = []  # (empresa, body) ja enviados com sucesso
-    intervalo = 1.0 / args.taxa if args.taxa > 0 else 0.0
+    pool = PoolDuplicados()
+    estatisticas = Estatisticas()
+    parar = threading.Event()
 
-    total = {"enviado": 0, "202": 0, "401": 0, "erro": 0}
-    por_tipo = {tipo: 0 for tipo in TIPOS}
+    print(
+        f"enviando {args.taxa:g} req/s ({args.threads} thread(s)) para {args.url} "
+        "(Ctrl+C para parar)"
+    )
+
+    threads = [
+        threading.Thread(target=trabalhar, args=(args, empresas, pool, estatisticas, parar))
+        for _ in range(args.threads)
+    ]
     inicio = time.monotonic()
-    proximo_relatorio = inicio + 1.0
-
-    print(f"enviando {args.taxa:g} req/s para {args.url} (Ctrl+C para parar)")
+    for thread in threads:
+        thread.start()
 
     try:
         while True:
-            if args.segundos and time.monotonic() - inicio >= args.segundos:
+            time.sleep(1)
+            enviado, ok, unauth, erro, por_tipo = estatisticas.retrato()
+            decorrido = max(time.monotonic() - inicio, 0.001)
+            print(
+                f"{decorrido:6.0f}s  enviados={enviado:6d} ({enviado / decorrido:6.1f}/s)  "
+                f"202={ok:6d} 401={unauth:3d} erro={erro:4d}  "
+                + " ".join(f"{t}={por_tipo[t]}" for t in TIPOS),
+                flush=True,
+            )
+            if args.segundos and decorrido >= args.segundos:
                 break
-
-            ciclo = time.monotonic()
-            empresa = random.choice(empresas)
-
-            sorteio = random.randint(1, 100)
-            if args.sem_falhas:
-                tipo = "duplicado" if sorteio <= args.pct_duplicado else "novo"
-            elif sorteio <= args.pct_falha:
-                tipo = "falha"
-            elif sorteio <= args.pct_falha + args.pct_duplicado:
-                tipo = "duplicado"
-            else:
-                tipo = "novo"
-
-            if tipo == "duplicado" and pool_duplicados:
-                empresa, body = random.choice(pool_duplicados)
-            elif tipo == "falha":
-                # separators sem espaco: o processador procura a substring exata "falhar":true
-                body = json.dumps(
-                    {"falhar": True, "id": str(uuid.uuid4())}, separators=(",", ":")
-                ).encode()
-            else:
-                tipo = "novo"
-                body = json.dumps(
-                    {"pedido": str(uuid.uuid4()), "data": time.strftime("%Y-%m-%dT%H:%M:%SZ")}
-                ).encode()
-
-            status = enviar(args.url, args.segredo, empresa, args.erp, args.evento, body)
-
-            total["enviado"] += 1
-            por_tipo[tipo] += 1
-            if status == 202:
-                total["202"] += 1
-                if tipo == "novo":
-                    pool_duplicados.append((empresa, body))
-                    if len(pool_duplicados) > 500:
-                        pool_duplicados.pop(0)
-            elif status == 401:
-                total["401"] += 1
-            else:
-                total["erro"] += 1
-
-            agora = time.monotonic()
-            if agora >= proximo_relatorio:
-                decorrido = max(agora - inicio, 0.001)
-                print(
-                    f"{decorrido:6.0f}s  enviados={total['enviado']:5d} "
-                    f"({total['enviado'] / decorrido:5.1f}/s)  202={total['202']:5d} "
-                    f"401={total['401']:3d} erro={total['erro']:3d}  "
-                    + " ".join(f"{t}={por_tipo[t]}" for t in TIPOS),
-                    flush=True,
-                )
-                proximo_relatorio += 1.0
-
-            espera = intervalo - (time.monotonic() - ciclo)
-            if espera > 0:
-                time.sleep(espera)
     except KeyboardInterrupt:
         print()
+    finally:
+        parar.set()
+        for thread in threads:
+            thread.join(timeout=15)
 
+    enviado, ok, unauth, erro, por_tipo = estatisticas.retrato()
     decorrido = max(time.monotonic() - inicio, 0.001)
     print(
-        f"fim: {total['enviado']} enviados em {decorrido:.0f}s "
-        f"({total['enviado'] / decorrido:.1f}/s), 202={total['202']}, "
-        f"401={total['401']}, erro={total['erro']}"
+        f"fim: {enviado} enviados em {decorrido:.0f}s ({enviado / decorrido:.1f}/s), "
+        f"202={ok}, 401={unauth}, erro={erro}"
     )
     print("por tipo: " + ", ".join(f"{t}={por_tipo[t]}" for t in TIPOS))
     return 0

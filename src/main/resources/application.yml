@@ -18,6 +18,3 @@ management:
     web:
       exposure:
         include: health,info
-  endpoint:
-    health:
-      show-details: always   # estudo local: mostra o detalhe de cada componente

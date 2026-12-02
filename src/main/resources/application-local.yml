@@ -1,0 +1,7 @@
+# Perfil de desenvolvimento local. Ativar com
+#   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+# ou SPRING_PROFILES_ACTIVE=local
+management:
+  endpoint:
+    health:
+      show-details: always   # estudo local: mostra o detalhe de cada componente

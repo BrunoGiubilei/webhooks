@@ -57,10 +57,26 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 
 **SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; `INSERT ... ON CONFLICT ... RETURNING`; `INSERT ... ON CONFLICT ... DO UPDATE` (acumulando `tentativas` no status 4); `EXISTS`; constraint `CHECK`.
 
+## GCP (mapeado para este projeto)
+
+**Pub/Sub x Kafka, em uma frase:** "Mesmo problema, modelos diferentes: o Kafka me dá controle posicional (offset por partição) e ordem por partição ao custo de operar o cluster; o Pub/Sub me dá ack individual por mensagem e escala automática ao custo de perder controle posicional. Os dois exigem consumidor idempotente."
+
+| | Kafka (aqui) | Pub/Sub |
+|---|---|---|
+| Progresso | offset por partição, commit do consumidor | ack por mensagem, sem offset |
+| Reentrega | offset não comitado | `ackDeadline` estourado (padrão 10 s) |
+| Ordem | por partição (chave `empresa_erp_evento`) | por *ordering key* na subscription |
+| DLQ | `DeadLetterPublishingRecoverer` + `commitRecovered` | dead letter topic na subscription (`maxDeliveryAttempts`) |
+| Métrica de atraso | LAG | `num_undelivered_messages`, `oldest_unacked_message_age` |
+
+**Idempotência migrando para Pub/Sub:** `messageId` cobre **reentrega** (mesmo ID quando o Pub/Sub reenvia), então `UNIQUE (message_id)` + `ON CONFLICT DO NOTHING` substitui `UNIQUE (partição, offset)`. Mas **duplicata de publicação gera `messageId` diferente** (publisher republicou após perder a confirmação) — logo a segunda camada (`hash_body` + status 3 -> 5) continua necessária. Mesma separação de "duplicata técnica x duplicata de negócio".
+
+**Dataflow (Beam):** é processamento de fluxo, não fila. `Pipeline -> PCollection -> PTransform`; o mesmo código roda batch (bounded) e streaming (unbounded) trocando o source; autoscaling de workers. Evento atrasado é tratado com **windowing por event time** + **`withAllowedLateness` e trigger** — sem lateness o dado atrasado é descartado na janela fechada. Beam deduplica por `messageId` ao ler Pub/Sub (via `PubsubIO`), mas sem garantia de janela ilimitada. Só vale a pena quando a necessidade é agregação com janela de tempo, join de fluxos ou reprocessamento histórico.
+
+**Spanner:** o diferencial é o **TrueTime** -> *external consistency* (serializável global) entre regiões. `PRIMARY KEY` obrigatória, interleaving de tabela filha (não resolve hotspot), leituras `strong`/`stale`/`read-only` (snapshot sem lock). **Risco:** chave monotônica (`BIGSERIAL`, timestamp) concentra as escritas na última faixa de chave = hotspot — o mesmo fenômeno da partição quente no Kafka (aqui a partição 1 ficou com 0 mensagens e a 0 com 62). **Mitigação:** prefixo de hash/shard (`empresa_id` + hash, ou sequence `BIT_REVERSED_POSITIVE`), pagando com índice secundário para busca por `id`. Para domínio single-region e volume moderado, Postgres resolve — só troco com requisito concreto.
+
 ## Ainda a preparar (itens 4 e 5 do plano)
-- SQL complexo: CTEs, window functions, `EXPLAIN ANALYZE`, índices, `SKIP LOCKED`.
-- Spring Boot: injeção de dependência, `@Transactional` (proxy, propagação), profiles, Actuator, configuração externa.
-- GCP: Pub/Sub x Kafka, Dataflow (Apache Beam, batch x streaming), Spanner (consistência global, interleaving), Cloud Run/GKE.
+- ~~SQL complexo~~ e ~~Spring Boot~~: feitos e registrados acima (`@ConfigurationProperties`, Actuator/health, profiles, proxy de `@Transactional` com teste).
 - Datadog: métricas, logs, APM/traces, monitores/alertas; o que monitorar neste sistema (lag do consumer, taxa de erro, tamanho da DLT).
 - Kubernetes: Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; como o consumer group escala com réplicas até o nº de partições.
 - CI/CD: Jenkins (pipeline), Bitbucket, Spinnaker (deploy), Docker.

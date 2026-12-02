@@ -32,3 +32,7 @@ build/
 ### VS Code ###
 .vscode/
 app.log
+
+### Python (painel de metricas) ###
+.venv/
+__pycache__/

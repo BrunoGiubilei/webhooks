@@ -84,6 +84,28 @@ docker exec -it $KAFKA /opt/kafka/bin/kafka-consumer-groups.sh \
 pkill -9 -f "[W]ebhookReceiverApplication"
 ```
 
+## Metricas, simulador de carga e painel
+```bash
+# dependencias Python (uma vez; precisa de python3.12-venv instalado)
+python3 -m venv .venv
+./.venv/bin/pip install streamlit
+
+# app com metricas expostas (perfil local)
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+
+# conferir o endpoint OpenMetrics
+curl -s localhost:8080/actuator/prometheus | grep '^webhook_eventos_total'
+curl -s localhost:8080/actuator/prometheus | grep records_lag_max
+
+# carga simulada: 15 req/s por 60 s, 10% duplicado, 5% falha
+./scripts/simular-carga.py --taxa 15 --segundos 60 --pct-duplicado 10 --pct-falha 5
+./scripts/simular-carga.py --sem-falhas        # consumidor acompanha a carga
+./scripts/simular-carga.py --taxa 30 --empresas 5 --segundos 0   # 0 = ate Ctrl+C
+
+# painel (outro terminal): http://localhost:8501
+./.venv/bin/streamlit run scripts/painel.py
+```
+
 ## Postgres
 ```bash
 docker compose exec postgres psql -U webhooks -d webhooks            # interativo

@@ -25,7 +25,8 @@ class WebhookControllerTest {
 
     @BeforeEach
     void preparar() {
-        controller = new WebhookController(kafka, SEGREDO);
+        controller = new WebhookController(kafka,
+                new WebhookProperties(SEGREDO, new WebhookProperties.Retry(1000, 2)));
     }
 
     @Test

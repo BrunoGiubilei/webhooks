@@ -1,7 +1,6 @@
 package dev.bruno.webhookreceiver;
 
 import org.apache.kafka.clients.admin.NewTopic;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -34,9 +33,10 @@ class KafkaConfig {
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka,
                                      RegistradorFalha registrador,
-                                     @Value("${webhook.retry.intervalo-ms}") long intervalo,
-                                     @Value("${webhook.retry.max-tentativas}") long tentativas) {
+                                     WebhookProperties props) {
         var publicadorDlt = new DeadLetterPublishingRecoverer(kafka);
+        long intervalo = props.retry().intervaloMs();
+        long tentativas = props.retry().maxTentativas();
 
         // Ordem: primeiro garante a mensagem na DLT, depois registra o status 4
         // (commit próprio). Se o banco falhar, a DLT já tem o evento e a

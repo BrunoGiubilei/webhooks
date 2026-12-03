@@ -114,7 +114,8 @@ python3 -m venv .venv
 
 # conferir o endpoint OpenMetrics
 curl -s localhost:8080/actuator/prometheus | grep '^webhook_eventos_total'
-curl -s localhost:8080/actuator/prometheus | grep records_lag_max
+curl -s localhost:8080/actuator/prometheus | grep -E '^webhook_(lag_broker|status)'
+curl -s localhost:8080/actuator/prometheus | grep records_lag_max   # lag do CLIENTE (congela no retry)
 
 # carga simulada: 15 req/s por 60 s, 10% duplicado, 5% falha
 ./scripts/simular-carga.py --taxa 15 --segundos 60 --pct-duplicado 10 --pct-falha 5
@@ -136,9 +137,29 @@ DURACAO=10 ./scripts/cenarios.sh 2   # encurta a carga (teste do script)
 
 # o script: sobe kafka/postgres, sobe/para a app (com e sem consumidor),
 # roda o simulador, mostra LAG, metricas e contagem por status no fim.
+# cada cenario termina com conferencias OK/FALHOU e o script sai com 1 se falhar
 # log da app em app-cenario.log
 # ao iniciar cada cenario ele escreve app-cenario.marco, e o painel zera o
 # historico ao detectar o arquivo novo (pico de 600 req/s nao achata teste de 6)
+```
+
+## Kafka: LAG e offsets
+```bash
+K=$(docker ps -qf ancestor=apache/kafka:3.9.0)
+
+# LAG por particao (coluna 6) e quem esta consumindo
+docker exec "$K" /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group processador-webhooks
+
+# descartar backlog de teste (grupo SEM membros!): so quando o dado e descartavel
+docker exec "$K" /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --group processador-webhooks --topic webhooks \
+  --reset-offsets --to-latest --execute
+
+# ver o que esta pendente sem consumir (nao mexe em offset)
+docker exec "$K" /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic webhooks --partition 1 --offset 21348 \
+  --max-messages 20
 ```
 
 ## Postgres

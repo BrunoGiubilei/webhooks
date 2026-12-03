@@ -1,14 +1,14 @@
 # HANDOFF — estado do projeto e como continuar
 
-Última atualização: 01/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ENTREVISTA.md` (contexto da vaga).
+Última atualização: 03/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ENTREVISTA.md` (contexto da vaga).
 
 ## Resumo em 5 linhas
 
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 13 no total. Controller 3 (Mockito), contexto 1, `ProcessadorWebhook` 5 e `transacao/ExemploTransacaoTest` 4 (este último precisa do Postgres no ar).
-5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. **Próximo passo: item 4 do plano (estudo para a entrevista), tema GCP.**
+4. Testes: 15 no total. Controller 3 (Mockito), contexto 1, `ProcessadorWebhook` 5, `MetricasWebhook` 2 e `transacao/ExemploTransacaoTest` 4 (este último precisa do Postgres no ar).
+5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. **Próximo passo: item 4 do plano (estudo para a entrevista), tema Kubernetes.**
 
 ## Plano geral e andamento
 
@@ -18,7 +18,7 @@
 - [x] **Item 1 — JUnit + Mockito:** segredo do controller via `@Value("${webhook.segredo}")`; 3 testes (assinatura válida publica com a chave composta e retorna 202; assinatura inválida retorna 401 e `verifyNoInteractions(kafka)`; body adulterado retorna 401). Passando.
 - [x] **Item 2 — Postgres + consumidor idempotente:** Postgres 16 no compose (porta host **5433**), tabela `webhook`, `ProcessadorWebhook`. Validado com reset de offsets (`--to-earliest`): tabela ficou com 38 linhas (35 status 3, 3 status 5) e a contagem **não mudou** após o segundo reprocessamento do tópico inteiro.
 - [x] **Item 3 — Retry + DLQ + status 4:** `DefaultErrorHandler` com `FixedBackOff(1000ms, 2)` (3 execuções, bloqueante = preserva a ordem por chave); esgotado, `DeadLetterPublishingRecoverer` publica em **`webhooks-dlt`** (sufixo `-dlt` da Spring Kafka 4.x) e `RegistradorFalha` grava status 4 em `REQUIRES_NEW`. Validado: 3 tentativas no log, mensagem na DLT com headers `kafka_dlt-original-*`, linha status 4 com `tentativas = 3`, LAG 0 (offset confirmado), nenhuma linha status 2/3 do evento com falha (rollback provado).
-- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. Faltam: Kubernetes (Deployment, probes, HPA) e CI/CD.
+- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. **Segunda rodada (03/12):** gauge de lag lido **no broker** (`MetricasKafka`: `webhook.lag.broker{partition}` + `webhook_lag_broker_mensagens`, porque o `records-lag-max` do cliente congela no retry), gauge `webhook.status{status}` (`MetricasStatus`, `GROUP BY status` a cada 5 s) para confrontar counter x banco, painel com lag broker x cliente e gráfico de consistência, e `scripts/cenarios.sh` terminando cada cenário com conferências `OK/FALHOU` (sai 1 se falhar). Os 5 cenários passaram em 03/12. Faltam: Kubernetes (Deployment, probes, HPA) e CI/CD.
 - [ ] **Item 5 — Simulado de entrevista** e **playbook final** de perguntas e respostas (consolidar `docs/ENTREVISTA.md`).
 - Opcional/melhorias já discutidas: teste de `ProcessadorWebhook` (Mockito com `JdbcTemplate` ou Testcontainers); `@WebMvcTest` para o 400 de header ausente; atraso do listener por propriedade (`webhook.atraso-ms`) em vez de `Thread.sleep` comentado; empresa/erp/evento como **headers do Kafka** em vez de colados na chave (`split("_", 3)` é frágil); padrão **outbox** quando houver dual write.
 
@@ -48,6 +48,10 @@
 | Métrica registrada **depois** do commit (`ResultadoWebhook` devolvido pelo processador) | Counter incrementado dentro da transação conta evento que sofreu rollback. Quem conta é o listener (transação já comitou) e o recoverer (após o `REQUIRES_NEW`). |
 | Tag só com `resultado`/`status`, nunca `empresa` | Cardinalidade: cada tag vira série nova e é cobrada. Empresa fica para log/dashboard de negócio. |
 | Métricas de infraestrutura x de negócio | Micrometer já entrega lag, rebalance e latência HTTP; `webhook.eventos` só a aplicação sabe. O painel deriva taxa do counter (cumulativo) e plota o gauge direto (instantâneo). |
+| LAG calculado **no broker** (`MetricasKafka`) | `records-lag-max` do cliente é atualizado no fetch e **congela** quando o consumidor está no backoff do retry, no rebalance ou com poll lento. `log-end-offset − offset commitado` via `AdminClient` continua subindo. Custo: um `AdminClient` + 3 chamadas a cada 5 s. |
+| Gauge `webhook.status{status}` + gráfico de consistência | Counter diz o que a app contou; gauge diz o que o banco tem. Plotados na mesma unidade (Δ/Δt) devem andar colados — divergência pega métrica registrada dentro de transação que sofreu rollback. Custo: `GROUP BY status` a cada 5 s (barato com índice; seria caro em tabela de centenas de milhões). |
+| Cenário só termina com conferência (`OK/FALHOU` + exit 1) | Script que "passa" imprimindo números não prova nada: sem asserção, um LAG que nunca drenou parece sucesso. Aqui cada cenário afirma o que promete (lag subiu/drenou, status 4/5 cresceram, DLT ganhou mensagem, counter ≈ banco). |
+| Reset de offset `--to-latest` para descartar backlog de teste | Só é aceitável quando o dado pendente é descartável (carga sintética). Em produção isso viola at-least-once: o certo é drenar ou reprocessar a DLT. Foi usado em 03/12 para não gastar ~13 min reprocessando 9.844 mensagens de teste. |
 
 Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
@@ -104,7 +108,7 @@ Depois: item 5 — simulado + playbook final.
 cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo
 docker compose up -d && docker compose ps  # kafka e postgres no ar
-./mvnw test                                # 13 testes: controller, contexto, processador e transacoes
+./mvnw test                                # 15 testes: controller, contexto, processador, metricas e transacoes
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
 ```
 
@@ -132,3 +136,8 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - `python3 -m venv` falha no Mint/Ubuntu 24 sem `sudo apt install python3.12-venv` (falta `ensurepip`).
 - `pkill` na app mata controller **e** consumidor: o painel passa a dar `Connection refused` (correto — a app morreu). Para simular só o consumidor fora, subir com `--spring.kafka.listener.auto-startup=false`: o `POST /webhooks` continua 202, o grupo fica sem membros e o LAG cresce. Nesse estado as métricas do cliente Kafka **não existem** (não é zero, é série ausente).
 - Janela fixa de painel esconde teste pequeno depois de um pico grande (600 req/s achata 6 eventos). Solução: janela em segundos (30 s a 15 min) + **marco de cenário** — `scripts/cenarios.sh` escreve `app-cenario.marco` e o painel zera o histórico ao ver o mtime mudar. Mesma ideia de *deploy marker*/anotação no Datadog.
+- **Gauge com nome terminando em `.total` desaparece (ou colide)**: `_total` é sufixo reservado a counter no OpenMetrics. `webhook.lag.broker.total` foi exportado como `webhook_lag_broker`, colidiu com o gauge por partição e as séries `{partition="0|1|2"}` **não apareciam** no `/actuator/prometheus` (só uma linha, sem tag, com 0). Renomeado para `webhook.lag.broker.mensagens`. Sintoma enganoso: parece que o `@Scheduled` não roda; o certo é olhar a exposição do endpoint, não o código.
+- `./mvnw spring-boot:run` com LAG > 0 **reprocessa o backlog** ao subir (at-least-once). Em 03/12 o app ficou 13 min consumindo 966 eventos de testes antigos a ~1,2 msg/s, porque 36% eram `"falhar":true` e cada falha custa ~2,3 s de partição (2 backoffs de 1 s + DLT + status 4). Não estava travado. Antes de rodar cenário novo: conferir LAG e, se for dado sintético, `--reset-offsets --to-latest`.
+- `pgrep -f 'dev.bruno.webhookreceiver.WebhookReceiverApplication'` **casa com o próprio comando** (a string está na linha de comando do shell) e o `kill` mata o shell: use sempre o truque dos colchetes (`[W]ebhookReceiverApplication`).
+- `conferir "..." "$x" -le 1 && [ "$x" -ge -1 ]` no `cenarios.sh` **não** valida a segunda condição: o `&&` fecha o comando e o resultado do segundo `[` não entra em `FALHAS`. Use um argumento só (valor absoluto: `"${x#-}" -le 1`).
+- `awk '/webhooks/'` em `kafka-consumer-groups --describe` casa também com `webhooks-dlt`: ancorar em `$2 == "webhooks"`, senão o LAG soma lixo.

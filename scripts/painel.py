@@ -37,6 +37,9 @@ CONTADORES = ["sucesso", "duplicado", "falha", "reentrega", "consumo", "http_web
 # sem voce precisar lembrar o numero.
 CAPACIDADE_REQ_S = 200
 
+# Amostras da media movel do grafico de consistencia (2 s por amostra = 30 s).
+SUAVIZACAO_AMOSTRAS = 15
+
 # Cores fixas por serie: o significado do resultado manda na cor, nao a ordem
 # das colunas (o padrao do Streamlit pintava "sucesso" de vermelho).
 CORES_EVENTOS = {
@@ -111,12 +114,17 @@ def grafico_consistencia(taxas: pd.DataFrame, taxas_status: pd.DataFrame,
     devem andar coladas.
     """
     dados = []
+    # O counter e lido a cada ~2 s; o gauge de status so muda quando o
+    # @Scheduled roda (5 s). Comparar as duas taxas ponto a ponto gera uma
+    # "escada" que parece divergencia. Media movel nos dois lados deixa a
+    # comparacao justa (e a divergencia real aparece como separacao das linhas).
     for par, origem, serie in (
         ("falhas", "contador", taxas["falha"].clip(lower=0)),
         ("falhas", "banco", taxas_status["status_4"].clip(lower=0)),
         ("duplicados", "contador", taxas["duplicado"].clip(lower=0)),
         ("duplicados", "banco", taxas_status["status_5"].clip(lower=0)),
     ):
+        serie = serie.rolling(SUAVIZACAO_AMOSTRAS, min_periods=1).mean()
         if escala == "log":
             serie = serie.mask(serie <= 0, 0.01)
         for ts, valor in serie.items():
@@ -265,7 +273,8 @@ with st.expander("Como ler este painel"):
   fetch**: quando o consumidor esta preso no retry, congela no ultimo valor.
   Lag broker subindo com lag cliente reto = consumidor travado, nao fila vazia.
 - **consistencia**: linha cheia e o que a aplicacao **contou**; tracejada e o que
-  o **banco** tem. Os pares devem andar colados; divergencia = bug de
+  o **banco** tem. Os pares devem andar colados (media movel de 30 s: o counter e
+  lido a cada 2 s e o gauge de status a cada 5 s); divergencia = bug de
   instrumentacao ou de gravacao.
 - A linha cinza tracejada em {CAPACIDADE_REQ_S} req/s e a capacidade medida do
   consumidor nesta maquina. Acima dela a fila cresce.
@@ -376,9 +385,10 @@ def painel():
     st.subheader("Consistencia: contador (cheio) x banco (tracejado), por segundo")
     st.altair_chart(grafico_consistencia(taxas, taxas_status, escala), width="stretch")
     st.caption(
-        "Os pares falhas/status 4 e duplicados/status 5 devem andar colados. "
-        "Se o contador sobe e o banco nao, o registro nao commitou; se o banco "
-        "sobe e o contador nao, a metrica foi registrada no lugar errado."
+        "Os pares falhas/status 4 e duplicados/status 5 devem andar colados "
+        "(media movel de 30 s: o counter e lido a cada 2 s e o gauge de status "
+        "a cada 5 s). Se o contador sobe e o banco nao, o registro nao commitou; "
+        "se o banco sobe e o contador nao, a metrica foi registrada no lugar errado."
     )
 
     st.subheader("Latencia maxima do POST /webhooks (s)")

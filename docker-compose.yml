@@ -3,8 +3,36 @@ services:
     image: apache/kafka:3.9.0
     ports:
       - "9092:9092"
+      - "29092:29092"               # listener do cluster k3d (fora do uso local)
     environment:
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      # ATENCAO: o entrypoint oficial NAO faz merge com o server.properties
+      # padrao quando existe qualquer KAFKA_* no ambiente - ele reescreve o
+      # arquivo so com as chaves vindas do env. Por isso o conjunto KRaft
+      # (node.id, process.roles, quorum, controller.listener.names) precisa
+      # ser declarado inteiro aqui; sem isso o broker sobe em modo ZooKeeper
+      # e morre com "Missing required configuration zookeeper.connect".
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      # Defaults de cluster de UM broker que tambem se perdem no override por env:
+      # sem offsets.topic.replication.factor=1 o __consumer_offsets e pedido com
+      # RF=3, nao pode ser criado, o coordenador de grupo nunca carrega e o
+      # consumidor fica eternamente sem particoes ("FIND_COORDINATOR" timeout).
+      KAFKA_LOG_DIRS: "/tmp/kraft-combined-logs"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # Dois listeners: o cliente escolhe pelo PORTA em que conectou, e o broker
+      # responde o advertised daquele listener. Sem isso o pod recebe
+      # "localhost:9092" e tenta falar consigo mesmo (o classico).
+      # Em producao o advertised seria o DNS do Service, ex.:
+      #   kafka.kafka.svc.cluster.local:9092
+      KAFKA_LISTENERS: "CONTROLLER://:9093,PLAINTEXT://:9092,K8S://:29092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092,K8S://host.k3d.internal:29092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,K8S:PLAINTEXT"
     mem_limit: 768m
   postgres:
     image: postgres:16

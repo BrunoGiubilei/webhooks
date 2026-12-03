@@ -1,0 +1,15 @@
+.git
+.venv
+docs
+*.md
+app*.log
+app-cenario.*
+k8s
+scripts
+db
+docker-compose.yml
+Dockerfile
+.dockerignore
+# manda so o jar (o resto de target/ e lixo para a imagem)
+target/*
+!target/*.jar

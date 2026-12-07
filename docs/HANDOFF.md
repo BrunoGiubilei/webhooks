@@ -1,6 +1,6 @@
 # HANDOFF — estado do projeto e como continuar
 
-Última atualização: 03/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ENTREVISTA.md` (contexto da vaga).
+Última atualização: 07/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ENTREVISTA.md` (contexto da vaga).
 
 ## Resumo em 5 linhas
 
@@ -8,7 +8,7 @@
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
 4. Testes: 15 no total. Controller 3 (Mockito), contexto 1, `ProcessadorWebhook` 5, `MetricasWebhook` 2 e `transacao/ExemploTransacaoTest` 4 (este último precisa do Postgres no ar).
-5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. **Próximo passo: item 4 do plano (estudo para a entrevista), tema Kubernetes.**
+5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). **Próximo passo: CI/CD (Jenkins/Bitbucket/Spinnaker/Docker).**
 
 ## Plano geral e andamento
 
@@ -18,7 +18,7 @@
 - [x] **Item 1 — JUnit + Mockito:** segredo do controller via `@Value("${webhook.segredo}")`; 3 testes (assinatura válida publica com a chave composta e retorna 202; assinatura inválida retorna 401 e `verifyNoInteractions(kafka)`; body adulterado retorna 401). Passando.
 - [x] **Item 2 — Postgres + consumidor idempotente:** Postgres 16 no compose (porta host **5433**), tabela `webhook`, `ProcessadorWebhook`. Validado com reset de offsets (`--to-earliest`): tabela ficou com 38 linhas (35 status 3, 3 status 5) e a contagem **não mudou** após o segundo reprocessamento do tópico inteiro.
 - [x] **Item 3 — Retry + DLQ + status 4:** `DefaultErrorHandler` com `FixedBackOff(1000ms, 2)` (3 execuções, bloqueante = preserva a ordem por chave); esgotado, `DeadLetterPublishingRecoverer` publica em **`webhooks-dlt`** (sufixo `-dlt` da Spring Kafka 4.x) e `RegistradorFalha` grava status 4 em `REQUIRES_NEW`. Validado: 3 tentativas no log, mensagem na DLT com headers `kafka_dlt-original-*`, linha status 4 com `tentativas = 3`, LAG 0 (offset confirmado), nenhuma linha status 2/3 do evento com falha (rollback provado).
-- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. **Segunda rodada (03/12):** gauge de lag lido **no broker** (`MetricasKafka`: `webhook.lag.broker{partition}` + `webhook_lag_broker_mensagens`, porque o `records-lag-max` do cliente congela no retry), gauge `webhook.status{status}` (`MetricasStatus`, `GROUP BY status` a cada 5 s) para confrontar counter x banco, painel com lag broker x cliente e gráfico de consistência, e `scripts/cenarios.sh` terminando cada cenário com conferências `OK/FALHOU` (sai 1 se falhar). Os 5 cenários passaram em 03/12. Faltam: Kubernetes (Deployment, probes, HPA) e CI/CD.
+- [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. **Segunda rodada (03/12):** gauge de lag lido **no broker** (`MetricasKafka`: `webhook.lag.broker{partition}` + `webhook_lag_broker_mensagens`, porque o `records-lag-max` do cliente congela no retry), gauge `webhook.status{status}` (`MetricasStatus`, `GROUP BY status` a cada 5 s) para confrontar counter x banco, painel com lag broker x cliente e gráfico de consistência, e `scripts/cenarios.sh` terminando cada cenário com conferências `OK/FALHOU` (sai 1 se falhar). Os 5 cenários passaram em 03/12. **Kubernetes (07/12): feito** — imagem Docker em camadas, manifests em `k8s/` (ConfigMap, Secret, Service ClusterIP, Deployment com probes/rolling update/securityContext/shutdown gracioso, HPA 1–5), app rodando no cluster k3d `webhooks` e testada com `kubectl port-forward` + `testar-webhooks.sh` (15/15). Faltam: CI/CD e o metrics-server para o HPA sair de `<unknown>`.
 - [ ] **Item 5 — Simulado de entrevista** e **playbook final** de perguntas e respostas (consolidar `docs/ENTREVISTA.md`).
 - Opcional/melhorias já discutidas: teste de `ProcessadorWebhook` (Mockito com `JdbcTemplate` ou Testcontainers); `@WebMvcTest` para o 400 de header ausente; atraso do listener por propriedade (`webhook.atraso-ms`) em vez de `Thread.sleep` comentado; empresa/erp/evento como **headers do Kafka** em vez de colados na chave (`split("_", 3)` é frágil); padrão **outbox** quando houver dual write.
 
@@ -52,6 +52,12 @@
 | Gauge `webhook.status{status}` + gráfico de consistência | Counter diz o que a app contou; gauge diz o que o banco tem. Plotados na mesma unidade (Δ/Δt) devem andar colados — divergência pega métrica registrada dentro de transação que sofreu rollback. Custo: `GROUP BY status` a cada 5 s (barato com índice; seria caro em tabela de centenas de milhões). |
 | Cenário só termina com conferência (`OK/FALHOU` + exit 1) | Script que "passa" imprimindo números não prova nada: sem asserção, um LAG que nunca drenou parece sucesso. Aqui cada cenário afirma o que promete (lag subiu/drenou, status 4/5 cresceram, DLT ganhou mensagem, counter ≈ banco). |
 | Reset de offset `--to-latest` para descartar backlog de teste | Só é aceitável quando o dado pendente é descartável (carga sintética). Em produção isso viola at-least-once: o certo é drenar ou reprocessar a DLT. Foi usado em 03/12 para não gastar ~13 min reprocessando 9.844 mensagens de teste. |
+| Shutdown gracioso (`server.shutdown: graceful`, `timeout-per-shutdown-phase: 25s`) + `preStop: sleep 5` + `terminationGracePeriodSeconds: 40` | No SIGTERM o Spring para de aceitar requests, o listener termina a mensagem corrente e sai do grupo antes do kill. O `preStop` cobre a janela em que o pod já saiu do endpoints mas o kube-proxy ainda roteia; a soma 5 + 25 tem que caber nos 40. Sem isso, cada rolling update dispara rebalance e reprocessa mensagens em voo — o preço do at-least-once. |
+| Probes separadas: startup, liveness e readiness | `startup` dá até 60 s para a JVM subir sem o liveness matar; `liveness` reinicia se travar e **não** olha dependência externa (senão Kafka fora derruba todos os pods em cascata); `readiness` tira do Service sem matar o pod. Nenhuma delas detecta Kafka/Postgres: o consumidor se monitora por LAG e status. |
+| `requests` de CPU sem `limits` de CPU | `request` é o que o scheduler reserva e a base do percentual do HPA; limite de CPU vira throttling e piora o p99. Limite de **memória** existe porque a JVM lê o cgroup (`MaxRAMPercentage`) e porque estourar deve virar `OOMKilled` no pod, não derrubar o nó. |
+| HPA `maxReplicas: 5` com 3 partições | De propósito: mostra o teto do consumidor Kafka (no máximo uma partição por instância). Os pods 4 e 5 sobem por CPU e ficam ociosos. |
+| `host.k3d.internal` no `NodeHosts` do CoreDNS | Esta versão do k3d não injetou a entrada, e o Kafka anuncia `host.k3d.internal:29092` no advertised listener: o cliente precisa resolver tanto o bootstrap quanto o metadata. Alternativa mais portátil seria `hostAliases` no pod; em cluster real seria o DNS do Service. |
+| Imagem buildada fora (`./mvnw package` + `docker build`) | Mesma separação do pipeline: Maven resolve dependências com cache em `~/.m2`, Docker só empacota o jar em camadas (dependencies muda raramente; application a cada commit). A imagem final não carrega Maven nem o fonte. |
 
 Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
@@ -93,12 +99,12 @@ Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (u
 
 ## PRÓXIMO PASSO — Item 4: estudo para a entrevista
 
-Entrevista em **29/12/2026**. Feitos: SQL, Spring Boot a fundo, GCP e Datadog/observabilidade. Ordem sugerida para o que falta, ligando cada tema a algo deste projeto:
+Entrevista em **29/12/2026**. Feitos: SQL, Spring Boot a fundo, GCP, Datadog/observabilidade e Kubernetes (k3d). Ordem sugerida para o que falta, ligando cada tema a algo deste projeto:
 
 1. ~~**SQL complexo**~~ e ~~**Spring Boot a fundo**~~: feitos (ver item 4 acima).
 2. ~~**GCP**~~ e ~~**Datadog**~~: feitos e registrados em `docs/ENTREVISTA.md`.
-3. **Kubernetes (próximo):** Deployment, Service, probes (liveness/readiness — já visíveis em `/actuator/health/liveness` e `/readiness`), HPA, ConfigMap/Secret; por que o consumidor escala no máximo até o nº de partições (3 aqui).
-4. **CI/CD:** Jenkins pipeline, Bitbucket, Spinnaker, Docker.
+3. ~~**Kubernetes**~~: feito em 07/12 no k3d (Deployment, Service, probes, HPA, ConfigMap/Secret, shutdown gracioso). Receita em `docs/COMANDOS.md`.
+4. **CI/CD (próximo):** Jenkins pipeline, Bitbucket, Spinnaker, Docker; subir `k8s/` no pipeline e imagem versionada.
 
 Depois: item 5 — simulado + playbook final.
 
@@ -108,6 +114,7 @@ Depois: item 5 — simulado + playbook final.
 cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo
 docker compose up -d && docker compose ps  # kafka e postgres no ar
+kubectl get pods -l app=webhook-receiver    # app no cluster k3d (se estiver usando)
 ./mvnw test                                # 15 testes: controller, contexto, processador, metricas e transacoes
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
 ```
@@ -141,3 +148,9 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - `pgrep -f 'dev.bruno.webhookreceiver.WebhookReceiverApplication'` **casa com o próprio comando** (a string está na linha de comando do shell) e o `kill` mata o shell: use sempre o truque dos colchetes (`[W]ebhookReceiverApplication`).
 - `conferir "..." "$x" -le 1 && [ "$x" -ge -1 ]` no `cenarios.sh` **não** valida a segunda condição: o `&&` fecha o comando e o resultado do segundo `[` não entra em `FALHAS`. Use um argumento só (valor absoluto: `"${x#-}" -le 1`).
 - `awk '/webhooks/'` em `kafka-consumer-groups --describe` casa também com `webhooks-dlt`: ancorar em `$2 == "webhooks"`, senão o LAG soma lixo.
+- Pod preso em `CreateContainerError` com `failed to reserve container name ... another CreateContainer request is in progress`: estado preso do containerd do nó depois de muitos restarts. `kubectl delete pod -l app=webhook-receiver` resolveu; se voltar, reinicie o nó (`docker restart k3d-webhooks-server-0`).
+- Neste k3d, `host.k3d.internal` **não** existia no CoreDNS (`NodeHosts` só tinha o nó). Sintoma: o pod morre no boot com `No resolvable bootstrap urls given in bootstrap.servers` (exit 1). Correção no `docs/COMANDOS.md` (patch do configmap `coredns`); conferir com `nslookup` de um pod busybox -> `172.19.0.1`.
+- Pod `Running` mas não `Ready` com log repetindo `Rebootstrapping ... Cluster(id = null, nodes = [host.k3d.internal:29092])`: Kafka/Postgres do host fora do ar. `docker compose up -d` antes de investigar a app.
+- Mesma tag de imagem + `imagePullPolicy: IfNotPresent`: depois de rebuildar, o pod continua rodando a imagem velha. `k3d image import ...` e depois `kubectl delete pod` (ou versione a tag).
+- HPA mostra `TARGETS cpu: <unknown>` no k3d até instalar o metrics-server (não vem no cluster padrão).
+- `kubectl logs` sem `--previous` mostra só a tentativa atual; para saber por que o container anterior morreu use `kubectl logs -l app=webhook-receiver --previous`.

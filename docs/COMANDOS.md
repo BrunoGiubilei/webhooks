@@ -180,6 +180,37 @@ curl -i -X POST http://localhost:8080/webhooks \
   -d "$BODY"
 ```
 
+## Kubernetes (k3d)
+```bash
+# build + import da imagem no cluster (o no do k3d nao puxa do docker local)
+./mvnw -DskipTests package
+docker build -t webhook-receiver:0.0.1 .
+k3d image import webhook-receiver:0.0.1 -c webhooks
+
+# manifests
+kubectl apply -f k8s/
+kubectl get pods,deploy,svc,hpa
+kubectl rollout status deployment/webhook-receiver
+kubectl logs -l app=webhook-receiver --tail=50
+kubectl logs -l app=webhook-receiver --previous   # por que a tentativa anterior morreu
+kubectl describe pod -l app=webhook-receiver
+
+# testar de fora do cluster (Service ClusterIP nao tem IP publico)
+kubectl port-forward svc/webhook-receiver 8080:80
+./scripts/testar-webhooks.sh
+
+# DNS: host.k3d.internal deve apontar para o gateway da rede do k3d
+docker network inspect k3d-webhooks -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'
+kubectl -n kube-system patch configmap coredns --type merge \
+  -p '{"data":{"NodeHosts":"172.19.0.3 k3d-webhooks-server-0\n172.19.0.1 host.k3d.internal\n"}}'
+kubectl -n kube-system rollout restart deployment coredns
+kubectl run dnsdebug --restart=Never --image=busybox:1.36 --command -- nslookup host.k3d.internal
+
+# destravar pod preso (CreateContainerError) e ver estado do cluster
+kubectl delete pod -l app=webhook-receiver
+kubectl top pods        # exige metrics-server; sem ele o HPA fica <unknown>
+```
+
 ## Git
 ```bash
 git status

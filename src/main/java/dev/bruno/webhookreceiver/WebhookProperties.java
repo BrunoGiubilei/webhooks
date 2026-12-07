@@ -12,7 +12,10 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("webhook")
-public record WebhookProperties(@NotBlank String segredo, @Valid Retry retry) {
+public record WebhookProperties(
+        @NotBlank String segredo,
+        @Valid Retry retry,
+        boolean exigirCliente) {
 
     public record Retry(@Min(0) long intervaloMs, @Min(0) long maxTentativas) {
     }

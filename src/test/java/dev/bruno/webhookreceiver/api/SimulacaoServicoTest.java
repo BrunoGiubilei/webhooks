@@ -39,7 +39,7 @@ class SimulacaoServicoTest {
     }
 
     private SimulacaoServico novoSimulador() {
-        var props = new WebhookProperties("segredo", new WebhookProperties.Retry(1000, 2));
+        var props = new WebhookProperties("segredo", new WebhookProperties.Retry(1000, 2), false);
         return new SimulacaoServico(props, new ObjectMapper(), porta);
     }
 

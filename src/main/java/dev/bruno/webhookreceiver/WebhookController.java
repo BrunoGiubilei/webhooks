@@ -17,11 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 class WebhookController {
 
     private final KafkaTemplate<String, String> kafka;
-    private final WebhookProperties props;
+    private final SegredoService segredos;
 
-    WebhookController(KafkaTemplate<String, String> kafka, WebhookProperties props) {
+    WebhookController(KafkaTemplate<String, String> kafka, SegredoService segredos) {
         this.kafka = kafka;
-        this.props = props;
+        this.segredos = segredos;
     }
 
     @PostMapping
@@ -32,7 +32,14 @@ class WebhookController {
             @RequestHeader("X-Evento") String evento,
             @RequestBody String body) throws Exception {
 
-        String esperada = hmacSha256(props.segredo(), body);
+        // Cliente cadastrado tem segredo proprio; sem cadastro, o global vale
+        // enquanto webhook.exigir-cliente=false. Modo estrito devolve 401.
+        var segredo = segredos.buscar(empresa, erp);
+        if (segredo.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        String esperada = AssinaturaHmac.assinar(segredo.get(), body);
         boolean valida = MessageDigest.isEqual(
                 esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8));
         if (!valida) {
@@ -42,9 +49,5 @@ class WebhookController {
         String chave = empresa + "_" + erp + "_" + evento;
         kafka.send("webhooks", chave, body);
         return ResponseEntity.accepted().build();
-    }
-
-    static String hmacSha256(String segredo, String body) throws Exception {
-        return AssinaturaHmac.assinar(segredo, body);
     }
 }

@@ -17,9 +17,19 @@ server:
   shutdown: graceful
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
+  exigir-cliente: ${WEBHOOK_EXIGIR_CLIENTE:false}
   retry:
     intervalo-ms: 1000
     max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execucoes
+console:
+  # Defaults de ESTUDO. Em producao: senha forte por env/cofre e HTTPS.
+  usuarios:
+    - nome: admin
+      senha: ${CONSOLE_ADMIN_SENHA:admin123}
+      perfis: [ADMIN, OPERADOR]
+    - nome: operador
+      senha: ${CONSOLE_OPERADOR_SENHA:operador123}
+      perfis: [OPERADOR]
 management:
   endpoint:
     health:

@@ -1,10 +1,11 @@
-"""Entrada da plataforma do cliente (fase 1).
+"""Entrada da plataforma do cliente (fase 3).
 
 Uso:
     ./.venv/bin/streamlit run scripts/plataforma/app.py
 
-A navegacao usa st.navigation com paginas-callable, menos a de metricas, que
-reaproveita scripts/painel.py literalmente (mesmo arquivo, sem refatorar).
+Login por HTTP Basic contra a API do console; a navegacao depende do perfil
+(ADMIN ve a pagina de Clientes). A pagina de metricas reaproveita
+scripts/painel.py literalmente (mesmo arquivo, sem refatorar).
 """
 
 import sys
@@ -18,7 +19,8 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from plataforma.paginas import dados, dlt, eventos, inicio  # noqa: E402
+from plataforma import comum  # noqa: E402
+from plataforma.paginas import clientes, dados, dlt, eventos, inicio  # noqa: E402
 
 RAIZ = SCRIPTS.parent
 
@@ -28,18 +30,54 @@ st.set_page_config(
     layout="wide",
 )
 
-navegacao = st.navigation(
-    {
-        "Operação": [
-            st.Page(inicio.render, title="Início", icon="🏠", url_path="inicio", default=True),
-            st.Page(eventos.render, title="Gerar eventos", icon="📤", url_path="eventos"),
-            st.Page(dados.render, title="Eventos recebidos", icon="🗄️", url_path="dados"),
-            st.Page(dlt.render, title="DLT", icon="♻️", url_path="dlt"),
-        ],
-        "Observabilidade": [
-            st.Page(RAIZ / "scripts" / "painel.py", title="Métricas", icon="📈", url_path="metricas"),
-        ],
-    }
-)
+if not st.session_state.get("autenticado"):
+    st.title("Plataforma do cliente")
+    st.caption("Console de operacao do receptor de webhooks.")
+    with st.form("login"):
+        usuario = st.text_input("Usuario")
+        senha = st.text_input("Senha", type="password")
+        entrar = st.form_submit_button("Entrar", type="primary")
+    if entrar:
+        st.session_state["usuario"] = usuario
+        st.session_state["senha"] = senha
+        codigo, sessao = comum.api("GET", "/sessao")
+        if codigo == 200:
+            st.session_state["autenticado"] = True
+            st.session_state["perfis"] = sessao["perfis"]
+            st.rerun()
+        else:
+            st.session_state.pop("senha", None)
+            if codigo == 401:
+                st.error("usuario ou senha invalidos")
+            else:
+                st.error(f"API indisponivel: HTTP {codigo} - {sessao}")
+    st.stop()
+
+perfis = st.session_state.get("perfis", [])
+secoes = {
+    "Operação": [
+        st.Page(inicio.render, title="Início", icon="🏠", url_path="inicio", default=True),
+        st.Page(eventos.render, title="Gerar eventos", icon="📤", url_path="eventos"),
+        st.Page(dados.render, title="Eventos recebidos", icon="🗄️", url_path="dados"),
+        st.Page(dlt.render, title="DLT", icon="♻️", url_path="dlt"),
+    ],
+    "Observabilidade": [
+        st.Page(RAIZ / "scripts" / "painel.py", title="Métricas", icon="📈", url_path="metricas"),
+    ],
+}
+if "ADMIN" in perfis:
+    secoes["Administração"] = [
+        st.Page(clientes.render, title="Clientes", icon="🔑", url_path="clientes"),
+    ]
+
+navegacao = st.navigation(secoes)
+
+with st.sidebar:
+    st.divider()
+    st.caption(f"**{st.session_state.get('usuario')}** · {', '.join(perfis)}")
+    if st.button("Sair"):
+        for chave in ("autenticado", "usuario", "senha", "perfis"):
+            st.session_state.pop(chave, None)
+        st.rerun()
 
 navegacao.run()

@@ -59,6 +59,10 @@ def render():
     with st.expander("headers da DLT (origem e excecao)"):
         st.json(mensagem["headers"])
 
+    if "ADMIN" not in st.session_state.get("perfis", []):
+        st.caption("Reprocessar exige o perfil ADMIN.")
+        return
+
     if st.button("Reprocessar na origem", type="primary"):
         codigo, resultado = comum.api("POST", f"/dlt/{escolhido}/reprocessar")
         if codigo == 202:

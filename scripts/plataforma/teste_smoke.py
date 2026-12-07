@@ -9,6 +9,7 @@ metricas (painel.py reaproveitado) tolera a app fora do ar: ela mostra erro em
 vez de estourar excecao.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,15 +17,22 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+# Sem sessao do Streamlit, o console le as credenciais do ambiente (defaults de
+# estudo do application.yml). A UI de login sobrescreve via session_state.
+os.environ.setdefault("CONSOLE_USUARIO", "admin")
+os.environ.setdefault("CONSOLE_SENHA", "admin123")
+
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-PAGINAS = ("inicio", "eventos", "dados", "dlt")
+PAGINAS = ("inicio", "eventos", "dados", "dlt", "clientes")
 
 
 def testar_pagina(nome: str):
     codigo = (
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+        "import streamlit as st\n"
+        "st.session_state.setdefault('perfis', ['ADMIN', 'OPERADOR'])\n"
         f"from plataforma.paginas import {nome}\n"
         f"{nome}.render()\n"
     )

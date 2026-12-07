@@ -5,6 +5,7 @@ Boot (/api/eventos, /api/dlt, /api/simulacao). O HMAC continua aqui porque o
 envio de um webhook unico vai direto ao receptor, como um ERP faria.
 """
 
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -14,6 +15,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+import streamlit as st
 
 RAIZ = Path(__file__).resolve().parents[2]  # ~/estudo/webhooks
 SCRIPTS = RAIZ / "scripts"
@@ -80,6 +83,24 @@ def metricas_app():
     return ler_url(f"{URL_APP}/actuator/prometheus")
 
 
+def credenciais():
+    """Usuario/senha do console: sessao do Streamlit primeiro, depois ambiente.
+
+    O ambiente existe para smoke test e uso em terminal; a UI sempre tem sessao.
+    """
+    usuario = st.session_state.get("usuario") or os.environ.get("CONSOLE_USUARIO")
+    senha = st.session_state.get("senha") or os.environ.get("CONSOLE_SENHA")
+    return usuario, senha
+
+
+def _autorizacao() -> dict:
+    usuario, senha = credenciais()
+    if not usuario or not senha:
+        return {}
+    token = base64.b64encode(f"{usuario}:{senha}".encode("utf-8")).decode("ascii")
+    return {"Authorization": f"Basic {token}"}
+
+
 def _decodificar(bruto: bytes):
     texto = bruto.decode("utf-8", "replace")
     if not texto:
@@ -104,7 +125,9 @@ def api(metodo: str, caminho: str, parametros=None, corpo=None):
             url += "?" + urllib.parse.urlencode(limpos, doseq=True)
 
     dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
-    headers = {"Content-Type": "application/json"} if dados is not None else {}
+    headers = _autorizacao()
+    if dados is not None:
+        headers["Content-Type"] = "application/json"
     requisicao = urllib.request.Request(url, data=dados, method=metodo, headers=headers)
     try:
         with urllib.request.urlopen(requisicao, timeout=10) as resposta:

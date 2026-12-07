@@ -16,3 +16,6 @@ data:
   # Redundante com o application.yml, mas deixa explicito no manifesto que as
   # probes existem (e nao dependem do auto-detect do Spring).
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  # Mesmo efeito do perfil "local" para o painel Streamlit, sem ligar o
+  # show-details do health: expoe o Prometheus no cluster.
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus

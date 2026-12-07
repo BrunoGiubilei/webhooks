@@ -1,0 +1,27 @@
+# Configuracao do Jenkins de estudo via Configuration as Code (JCasC).
+# O plugin configuration-as-code le este YAML no boot: nada de clicar na UI.
+# Sem securityRealm de proposito: e um Jenkins local de estudo, sem auth.
+# Em producao: LDAP/OIDC + matriz de permissoes + credenciais no cofre.
+jenkins:
+  systemMessage: "Jenkins de estudo do projeto webhooks (k3d)"
+  numExecutors: 1
+  quietPeriod: 0
+jobs:
+  - script: |
+      pipelineJob('webhook-receiver') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  // O repo do host e montado em /workspace no container.
+                  // file:// funciona como qualquer remote git.
+                  url('file:///workspace')
+                }
+                branch('main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }

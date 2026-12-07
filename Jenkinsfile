@@ -1,0 +1,96 @@
+// Pipeline declarativo do receptor de webhooks.
+//
+// Cada stage e um passo que ja rodamos na mao: testar, empacotar, construir a
+// imagem, importar no k3d e trocar a imagem do Deployment. O CI so automatiza
+// a ordem e falha cedo: se o teste quebra, nada e publicado.
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        // Duas execucoes do mesmo job nao podem mexer no mesmo cluster ao
+        // mesmo tempo (uma faria rollout em cima da outra).
+        disableConcurrentBuilds()
+        // Guarda so as 10 ultimas execucoes: workspace e historico crescem.
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    environment {
+        IMAGEM    = 'webhook-receiver'
+        // Tag = commit curto: da para correlacionar o pod rodando com o
+        // commit exato no git (kubectl describe mostra a imagem).
+        TAG       = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(7) : 'dev'}"
+        CLUSTER   = 'webhooks'
+        NAMESPACE = 'default'
+    }
+
+    stages {
+        stage('Testes') {
+            steps {
+                sh './mvnw -B test'
+            }
+            post {
+                always {
+                    // Publica o relatorio no Jenkins mesmo quando o stage falha.
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Pacote') {
+            steps {
+                sh './mvnw -B -DskipTests package'
+            }
+        }
+
+        stage('Imagem Docker') {
+            steps {
+                // Dockerfile multi-stage: o jar e gerado fora, a imagem so
+                // empacota. Mesma tag do commit e "latest" para conveniencia.
+                sh "docker build -t ${IMAGEM}:${TAG} -t ${IMAGEM}:latest ."
+            }
+        }
+
+        stage('Deploy no k3d') {
+            // So a branch principal publica; PR/feature roda ate a imagem.
+            when { branch 'main' }
+            steps {
+                // O no do k3d nao puxa do docker local: importa a imagem.
+                sh "k3d image import ${IMAGEM}:${TAG} -c ${CLUSTER}"
+                // Troca a imagem do pod: o Deployment faz rolling update
+                // respeitando maxUnavailable: 0 + readinessProbe.
+                sh "kubectl -n ${NAMESPACE} set image deployment/webhook-receiver app=${IMAGEM}:${TAG}"
+                // Falha o build se o rollout nao terminar (pod em CrashLoop, etc.).
+                sh "kubectl -n ${NAMESPACE} rollout status deployment/webhook-receiver --timeout=180s"
+            }
+        }
+
+        stage('Smoke test') {
+            when { branch 'main' }
+            steps {
+                // O Service e ClusterIP: de dentro do cluster nao ha IP
+                // publico. Port-forward da um caminho e o script confere
+                // assinatura valida, invalida, header ausente e rajada.
+                sh '''
+                    kubectl -n $NAMESPACE port-forward svc/webhook-receiver 8080:80 >/tmp/port-forward.log 2>&1 &
+                    PF=$!
+                    trap 'kill $PF 2>/dev/null' EXIT
+                    for i in $(seq 1 30); do
+                        curl -sf localhost:8080/actuator/health/readiness && break
+                        sleep 1
+                    done
+                    ./scripts/testar-webhooks.sh
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Deploy do commit ${TAG} concluido."
+        }
+        failure {
+            echo "Pipeline falhou no commit ${TAG}."
+        }
+    }
+}

@@ -211,6 +211,49 @@ kubectl delete pod -l app=webhook-receiver
 kubectl top pods        # exige metrics-server; sem ele o HPA fica <unknown>
 ```
 
+## Jenkins local (CI)
+```bash
+# 1) uma vez: plugins no volume
+#    (o jenkins-plugin-cli grava em /usr/share/jenkins/ref por padrao; aponte o diretorio!)
+docker volume create jenkins_home
+docker run --rm --user root --entrypoint jenkins-plugin-cli \
+  -v jenkins_home:/var/jenkins_home jenkins/jenkins:lts-jdk21 \
+  --plugins configuration-as-code git workflow-aggregator junit timestamper job-dsl pipeline-stage-view \
+  --plugin-download-directory /var/jenkins_home/plugins
+
+# 2) subir o Jenkins
+#    --network host: enxerga kafka/postgres em localhost e o docker do host.
+#    O job "webhook-receiver" e criado pelo ci/jenkins.yaml (JCasC).
+docker run -d --name jenkins --network host --user root \
+  -e JENKINS_OPTS="--httpPort=8090" \
+  -e JAVA_OPTS="-Xmx512m -Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true" \
+  -e MAVEN_OPTS="-Xmx512m" \
+  -e CASC_JENKINS_CONFIG=/var/jenkins_home/casc/jenkins.yaml \
+  -v jenkins_home:/var/jenkins_home \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /home/bruno/estudo/webhooks:/workspace \
+  -v /home/bruno/.kube:/root/.kube \
+  -v /home/bruno/.m2:/root/.m2 \
+  -v /usr/bin/docker:/usr/local/bin/docker \
+  -v /home/bruno/.local/bin/kubectl:/usr/local/bin/kubectl \
+  -v /home/bruno/.local/bin/k3d:/usr/local/bin/k3d \
+  -v /home/bruno/estudo/webhooks/ci:/var/jenkins_home/casc \
+  jenkins/jenkins:lts-jdk21
+
+# 3) o repo montado pertence a outro usuario: git recusa com "dubious ownership"
+docker exec jenkins git config --global --add safe.directory /workspace
+docker exec jenkins git config --global --add safe.directory /workspace/.git
+
+# UI: http://localhost:8090
+
+# 4) disparar build e acompanhar (o crumb e amarrado ao cookie de sessao)
+COOKIE=/tmp/opencode/jenkins.cookies
+CRUMB=$(curl -s -c $COOKIE localhost:8090/crumbIssuer/api/json \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["crumbRequestField"]+": "+d["crumb"])')
+curl -s -b $COOKIE -X POST -H "$CRUMB" localhost:8090/job/webhook-receiver/build
+curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
+```
+
 ## Git
 ```bash
 git status

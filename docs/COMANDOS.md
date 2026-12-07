@@ -254,6 +254,23 @@ curl -s -b $COOKIE -X POST -H "$CRUMB" localhost:8090/job/webhook-receiver/build
 curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 ```
 
+## Plataforma do cliente (fase 1)
+```bash
+# uma vez: dependencias Python (streamlit + driver do Postgres)
+python3 -m venv .venv
+./.venv/bin/pip install -r scripts/plataforma/requirements.txt
+
+# subir o console (Postgres no ar; metricas exigem a app com perfil local)
+./.venv/bin/streamlit run scripts/plataforma/app.py
+
+# smoke test das 4 paginas sem navegador (AppTest)
+./.venv/bin/python scripts/plataforma/teste_smoke.py
+```
+
+- Paginas: Início, Gerar eventos, Eventos recebidos e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- O simulador da pagina "Gerar eventos" executa `scripts/simular-carga.py` como processo filho.
+- Conexao: mesmos defaults do compose (`localhost:5433`, banco/usuario/senha `webhooks`), sobrescritos por `WEBHOOK_DB_*`; `WEBHOOK_URL` e `WEBHOOK_SEGREDO` valem para o envio unico e para o simulador.
+
 ## Git
 ```bash
 git status

@@ -124,6 +124,7 @@ docker compose up -d && docker compose ps  # kafka e postgres no ar
 kubectl get pods -l app=webhook-receiver    # app no cluster k3d (se estiver usando)
 ./mvnw test                                # 15 testes: controller, contexto, processador, metricas e transacoes
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
+./.venv/bin/streamlit run scripts/plataforma/app.py   # console da plataforma (fase 1)
 ```
 
 Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `application.yml`, `docker-compose.yml`, `ProcessadorWebhook.java`, `WebhookListener.java`, `KafkaConfig.java`.

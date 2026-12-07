@@ -254,36 +254,53 @@ curl -s -b $COOKIE -X POST -H "$CRUMB" localhost:8090/job/webhook-receiver/build
 curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 ```
 
-## Plataforma do cliente (fase 2)
+## Plataforma do cliente (fase 3)
 ```bash
-# uma vez: dependencias Python (o driver do Postgres saiu: o console usa a API)
+# uma vez: dependencias Python (o console usa a API, sem driver do Postgres)
 python3 -m venv .venv
 ./.venv/bin/pip install -r scripts/plataforma/requirements.txt
+
+# volume existente: aplica a tabela cliente (db/init so roda no primeiro volume)
+docker compose exec -T postgres psql -U webhooks -d webhooks < db/init/02-cliente.sql
 
 # subir o console (app Spring Boot e Postgres no ar; metricas com perfil local)
 ./.venv/bin/streamlit run scripts/plataforma/app.py
 
-# smoke test das 5 paginas sem navegador (AppTest)
+# smoke test das paginas sem navegador (AppTest)
 ./.venv/bin/python scripts/plataforma/teste_smoke.py
-
-# a API do console tambem responde direto no curl
-curl -s 'localhost:8080/api/eventos?limite=5&status=3'
-curl -s localhost:8080/api/eventos/resumo
-curl -s localhost:8080/api/eventos/opcoes
-curl -s localhost:8080/api/eventos/171776
-curl -s 'localhost:8080/api/dlt?limite=5'
-curl -s -X POST localhost:8080/api/dlt/1-12/reprocessar
-curl -s -X POST localhost:8080/api/simulacao -H 'Content-Type: application/json' \
-  -d '{"taxa":10,"duracaoSegundos":30,"empresas":3,"percentualFalha":2,"percentualDuplicado":13,"semFalhas":false}'
-curl -s localhost:8080/api/simulacao
-curl -s -X DELETE localhost:8080/api/simulacao
 ```
 
-- Paginas: Início, Gerar eventos, Eventos recebidos, DLT e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+Usuarios de estudo (env sobrescreve): `admin`/`admin123` (ADMIN, OPERADOR) e `operador`/`operador123` (OPERADOR). HTTP Basic sem TLS so serve para estudo local; em producao o console fica atras de HTTPS.
+
+```bash
+# API do console (todos os /api/** pedem credencial)
+AUTH='-u admin:admin123'
+curl -s $AUTH localhost:8080/api/sessao
+curl -s $AUTH 'localhost:8080/api/eventos?limite=5&status=3'
+curl -s $AUTH localhost:8080/api/eventos/resumo
+curl -s $AUTH localhost:8080/api/eventos/opcoes
+curl -s $AUTH localhost:8080/api/eventos/171776
+curl -s $AUTH 'localhost:8080/api/dlt?limite=5'
+curl -s $AUTH -X POST localhost:8080/api/dlt/1-12/reprocessar        # ADMIN
+curl -s $AUTH -X POST localhost:8080/api/simulacao -H 'Content-Type: application/json' \
+  -d '{"taxa":10,"duracaoSegundos":30,"empresas":3,"percentualFalha":2,"percentualDuplicado":13,"semFalhas":false}'
+curl -s $AUTH localhost:8080/api/simulacao
+curl -s $AUTH -X DELETE localhost:8080/api/simulacao
+
+# clientes e segredo por cliente (ADMIN)
+curl -s $AUTH localhost:8080/api/clientes
+curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
+  -d '{"empresa":"empresaA","erp":"PROTHEUS","segredo":"segredo-do-cliente-A","ativo":true}'
+curl -s $AUTH -X PUT localhost:8080/api/clientes/1 -H 'Content-Type: application/json' \
+  -d '{"segredo":"segredo-rotacionado","ativo":true}'
+```
+
+- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
 - `POST /api/simulacao` inicia um agendador no servidor que envia webhooks assinados para o próprio `/webhooks`; `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.
 - O envio de um webhook único continua indo direto ao receptor, assinado no console (como um ERP faria).
-- Conexao: `WEBHOOK_API_URL` (padrão `http://localhost:8080/api`), `WEBHOOK_URL` e `WEBHOOK_SEGREDO`.
+- Conexao: `WEBHOOK_API_URL` (padrão `http://localhost:8080/api`), `WEBHOOK_URL`, `WEBHOOK_SEGREDO`, `CONSOLE_USUARIO`/`CONSOLE_SENHA` (só para terminal/smoke test).
 
 ## Git
 ```bash

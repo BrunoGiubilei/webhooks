@@ -132,7 +132,8 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 ## Plataforma do cliente (projeto paralelo)
 
 - **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
-- **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as 5 paginas com AppTest.
+- **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as paginas com AppTest.
+- **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por cliente (`cliente`, `SegredoService`, mascarado na API). `webhook.exigir-cliente=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global.
 - Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente".
 
 ## Armadilhas já encontradas
@@ -157,6 +158,11 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - `st.form("x")` ocupa a chave `x` no `st.session_state`: guardar estado próprio na mesma chave estoura `StreamlitWidgetAlreadyInstantiatedError`. Use chaves diferentes (ex.: form `simulador`, estado `simulacao`).
 - **Spring Boot 4 usa Jackson 3** (`tools.jackson.databind.ObjectMapper`) em runtime; `com.fasterxml.jackson` só aparece em escopo de teste. Importar o pacote antigo compila nos testes e quebra em runtime.
 - `NamedParameterJdbcTemplate` não tem `queryForList(String, Class)` (é método de `JdbcTemplate`): use `query(sql, Map.of(), (rs, n) -> rs.getString(1))` ou `getJdbcTemplate()`.
+- Spring Security 7 inclui a autoridade interna `FACTOR_PASSWORD` no `Authentication`: ao listar perfis para a UI, filtre só `ROLE_*`.
+- `db/init/*.sql` só roda na **primeira** criação do volume: no volume existente, aplique na mão (`docker compose exec -T postgres psql -U webhooks -d webhooks < db/init/02-cliente.sql`).
+- HTTP Basic sem TLS e segredo de cliente em texto puro no banco são aceitáveis só no estudo local: em produção, HTTPS + cofre/KMS (o HMAC precisa do segredo recuperável, não de hash).
+- O Postgres do compose tem `max_connections=30` e cada app Spring segura 10 (Hikari): com duas apps no ar, `./mvnw test` estoura "too many clients already". Pare uma instância antes de rodar a suíte.
+- `@Valid` em `List` é deprecated no Hibernate Validator (HV000271): use `List<@Valid T>`.
 - `python3 -m venv` falha no Mint/Ubuntu 24 sem `sudo apt install python3.12-venv` (falta `ensurepip`).
 - `pkill` na app mata controller **e** consumidor: o painel passa a dar `Connection refused` (correto — a app morreu). Para simular só o consumidor fora, subir com `--spring.kafka.listener.auto-startup=false`: o `POST /webhooks` continua 202, o grupo fica sem membros e o LAG cresce. Nesse estado as métricas do cliente Kafka **não existem** (não é zero, é série ausente).
 - Janela fixa de painel esconde teste pequeno depois de um pico grande (600 req/s achata 6 eventos). Solução: janela em segundos (30 s a 15 min) + **marco de cenário** — `scripts/cenarios.sh` escreve `app-cenario.marco` e o painel zera o histórico ao ver o mtime mudar. Mesma ideia de *deploy marker*/anotação no Datadog.

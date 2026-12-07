@@ -57,9 +57,11 @@ webhooks/
     ├── main/resources/application.yml
     ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
     ├── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
-    │                                          MetricasWebhookTest, transacao/ExemploTransacaoTest)
+    │                                          MetricasWebhookTest, SegredoServiceTest, api/, transacao/)
     └── scripts/simular-carga.py, scripts/painel.py, scripts/plataforma/ (venv em .venv, Streamlit + API)
 ```
+
+O `db/init` tem `01-webhook.sql` (tabela `webhook`) e `02-cliente.sql` (segredo HMAC por empresa/ERP).
 
 ## Convenções
 

@@ -194,7 +194,7 @@ Ideia: um "console do cliente" que substitua o conjunto painel + simulador + cur
 
 1. ~~**Streamlit multipágina**~~ **feito em 07/12/2026** (`scripts/plataforma/`): Início (saúde + contagem por status), Gerar eventos (envio único assinado + simulador de carga), Eventos recebidos (filtros e detalhe no Postgres) e Métricas (reaproveita `scripts/painel.py`). Sem backend novo.
 2. ~~**API Spring Boot**~~ **feito em 07/12/2026**: pacote `api/` no mesmo app (`GET /api/eventos` com filtros e paginação, `/api/eventos/resumo`, `/api/eventos/opcoes`, `/api/eventos/{id}`, `GET /api/dlt` + `POST /api/dlt/{id}/reprocessar`, `POST/GET/DELETE /api/simulacao`) e o console Streamlit consumindo a API (não fala mais com o Postgres direto).
-3. **Autenticação/perfis** e segredo por cliente, com o console virando produto.
+3. ~~**Autenticação/perfis**~~ **feito em 07/12/2026**: Spring Security com HTTP Basic (perfis `ADMIN` e `OPERADOR`), login no Streamlit e segredo HMAC por cliente na tabela `cliente` (rotação, mascaramento e modo estrito `webhook.exigir-cliente`).
 
 ```bash
 # fase 2 no ar (Postgres e a app Spring Boot precisam estar rodando)

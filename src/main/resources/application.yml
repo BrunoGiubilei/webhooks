@@ -8,12 +8,25 @@ spring:
     url: jdbc:postgresql://localhost:5433/webhooks
     username: webhooks
     password: webhooks
+  lifecycle:
+    # No SIGTERM, espera ate 25 s o listener terminar a mensagem corrente e sair
+    # do grupo antes de matar o processo. Sem isto o rebalance dispara a cada
+    # rolling update e mensagens em voo sao reprocessadas.
+    timeout-per-shutdown-phase: 25s
+server:
+  shutdown: graceful
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
   retry:
     intervalo-ms: 1000
-    max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execuções
+    max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execucoes
 management:
+  endpoint:
+    health:
+      # Expoe /actuator/health/liveness e /readiness independente de detectar
+      # Kubernetes (o auto-detect depende das variaveis *_SERVICE_HOST).
+      probes:
+        enabled: true
   endpoints:
     web:
       exposure:

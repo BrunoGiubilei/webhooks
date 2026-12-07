@@ -115,6 +115,8 @@ Depois: item 5 — simulado + playbook final.
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 
+> Visão completa do ambiente, do mapa estudo x produção e do próximo projeto de plataforma: `docs/PLAYBOOK.md`.
+
 ```bash
 cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo

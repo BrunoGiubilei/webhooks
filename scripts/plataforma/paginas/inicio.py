@@ -1,4 +1,4 @@
-"""Pagina inicial: saude da aplicacao e retrato do banco."""
+"""Pagina inicial: saude da aplicacao e retrato do banco (via API do console)."""
 
 import streamlit as st
 
@@ -7,17 +7,16 @@ from plataforma import comum
 
 @st.cache_data(ttl=5, show_spinner=False)
 def retrato():
-    return comum.contar_por_status(), comum.consultar(
-        "SELECT id, empresa, erp, evento, status, tentativas, criado_em "
-        "FROM webhook ORDER BY id DESC LIMIT 8"
-    )
+    status_resumo, resumo = comum.api("GET", "/eventos/resumo")
+    status_lista, lista = comum.api("GET", "/eventos", {"limite": 8})
+    return status_resumo, resumo, status_lista, lista
 
 
 def render():
     st.title("Plataforma do cliente")
     st.caption(
-        "Console de operacao do receptor de webhooks - fase 1 "
-        "(Streamlit + Postgres, sem backend novo)."
+        "Console de operacao do receptor de webhooks - fase 2 "
+        "(Streamlit + API Spring Boot, sem acesso direto ao banco)."
     )
 
     if st.button("Atualizar dados"):
@@ -37,26 +36,26 @@ def render():
             "para expor /actuator/prometheus."
         )
 
-    try:
-        por_status, ultimos = retrato()
-    except Exception as erro:  # conexao recusada, senha errada, tabela ausente...
+    status_resumo, resumo, status_lista, lista = retrato()
+    if status_resumo != 200:
         st.error(
-            f"Nao consegui ler o Postgres em {comum.BANCO['host']}:{comum.BANCO['port']}: {erro}"
+            f"API do console indisponivel em {comum.API_URL}: "
+            f"HTTP {status_resumo} - {resumo}"
         )
         return
 
-    total = sum(por_status.values())
+    por_status = {int(chave): valor for chave, valor in resumo["porStatus"].items()}
     colunas = st.columns(len(comum.STATUS))
     for coluna, (status, rotulo) in zip(colunas, comum.STATUS.items()):
         coluna.metric(rotulo, por_status.get(status, 0))
-    st.caption(
-        f"{total} eventos no banco {comum.BANCO['dbname']}@"
-        f"{comum.BANCO['host']}:{comum.BANCO['port']} (nada e apagado)."
-    )
+    st.caption(f"{resumo['total']} eventos no banco (nada e apagado).")
 
     st.subheader("Ultimos eventos recebidos")
+    if status_lista != 200:
+        st.warning(f"Nao consegui listar os eventos: HTTP {status_lista} - {lista}")
+        return
     linhas = [
-        dict(linha, status_nome=comum.STATUS.get(linha["status"], "?"))
-        for linha in ultimos
+        dict(item, status_nome=comum.STATUS.get(item["status"], "?"))
+        for item in lista["itens"]
     ]
     st.dataframe(linhas, hide_index=True, width="stretch")

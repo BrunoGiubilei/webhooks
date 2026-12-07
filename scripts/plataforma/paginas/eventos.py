@@ -1,12 +1,8 @@
-"""Geracao de eventos: envio unico assinado e controle do simulador de carga."""
+"""Geracao de eventos: envio unico assinado e simulacao de carga pela API."""
 
 import json
-import subprocess
-import sys
-import tempfile
 import time
 import uuid
-from pathlib import Path
 
 import streamlit as st
 
@@ -25,15 +21,6 @@ def corpo_falha() -> str:
     return json.dumps({"falhar": True, "id": str(uuid.uuid4())}, separators=(",", ":"))
 
 
-def parar_simulador(sim):
-    if sim and sim["proc"].poll() is None:
-        sim["proc"].terminate()
-        try:
-            sim["proc"].wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            sim["proc"].kill()
-
-
 def mostrar_envio(resultado):
     st.divider()
     st.subheader("Ultimo envio")
@@ -48,7 +35,10 @@ def mostrar_envio(resultado):
         st.error(f"aplicacao fora do ar? {resultado['resposta']}")
     else:
         st.warning(f"HTTP {resultado['status']}")
-    st.code(f"POST {comum.URL_APP}/webhooks\n{resultado['cabecalhos']}\n\n{resultado['body']}", language=None)
+    st.code(
+        f"POST {comum.URL_APP}/webhooks\n{resultado['cabecalhos']}\n\n{resultado['body']}",
+        language=None,
+    )
     if resultado["resposta"]:
         st.caption("resposta:")
         st.code(resultado["resposta"], language=None)
@@ -57,8 +47,8 @@ def mostrar_envio(resultado):
 def render():
     st.title("Gerar eventos")
     st.caption(
-        f"Envia para {comum.URL_APP}/webhooks assinado com HMAC-SHA256 "
-        f"(segredo de `WEBHOOK_SEGREDO`, padrao `troque-isto`)."
+        f"Envio unico vai direto para {comum.URL_APP}/webhooks, assinado com "
+        f"HMAC-SHA256 (segredo de `WEBHOOK_SEGREDO`, padrao `troque-isto`)."
     )
 
     st.subheader("Um webhook")
@@ -101,95 +91,81 @@ def render():
         mostrar_envio(st.session_state["ultimo_envio"])
 
     st.divider()
-    st.subheader("Simulador de carga")
+    st.subheader("Simulacao de carga")
     st.caption(
-        "Executa `scripts/simular-carga.py` como processo filho, com os mesmos "
-        "argumentos da linha de comando. A saida aparece abaixo em tempo quase real."
+        "A API inicia um agendador no servidor que envia webhooks assinados para o "
+        "proprio `/webhooks`: o trafego passa pelo caminho real (HMAC, Kafka, consumidor)."
     )
 
-    with st.form("simulador"):
+    with st.form("simulacao"):
         c1, c2, c3 = st.columns(3)
-        taxa = c1.number_input("Requisicoes/s", min_value=1.0, max_value=1000.0, value=10.0, step=1.0)
-        threads = c2.number_input("Threads", min_value=1, max_value=32, value=1)
-        segundos = c3.number_input("Duracao (s, 0 = ate parar)", min_value=0, max_value=3600, value=60)
-        c4, c5, c6 = st.columns(3)
-        empresas = c4.number_input("Empresas", min_value=1, max_value=20, value=3)
-        pct_falha = c5.slider("% falha", min_value=0, max_value=100, value=2)
-        pct_duplicado = c6.slider("% duplicado", min_value=0, max_value=100, value=13)
+        taxa = c1.number_input("Requisicoes/s", min_value=1, max_value=200, value=10)
+        duracao = c2.number_input("Duracao (s, 0 = ate parar)", min_value=0, max_value=3600, value=60)
+        empresas = c3.number_input("Empresas", min_value=1, max_value=20, value=3)
+        c4, c5 = st.columns(2)
+        pct_falha = c4.slider("% falha", min_value=0, max_value=100, value=2)
+        pct_duplicado = c5.slider("% duplicado", min_value=0, max_value=100, value=13)
         sem_falhas = st.checkbox("Sem eventos que falham", value=False)
-        iniciar = st.form_submit_button("Iniciar simulador", type="primary")
+        iniciar = st.form_submit_button("Iniciar simulacao", type="primary")
 
-    # chave diferente da do form ("simulador"): st.form tambem ocupa o session state
-    sim = st.session_state.get("simulacao")
     if iniciar:
-        parar_simulador(sim)
-        comando = [
-            sys.executable,
-            str(comum.SCRIPTS / "simular-carga.py"),
-            "--url", f"{comum.URL_APP}/webhooks",
-            "--segredo", comum.SEGREDO,
-            "--taxa", f"{taxa:g}",
-            "--threads", str(int(threads)),
-            "--segundos", str(int(segundos)),
-            "--empresas", str(int(empresas)),
-            "--pct-falha", str(int(pct_falha)),
-            "--pct-duplicado", str(int(pct_duplicado)),
-        ]
-        if sem_falhas:
-            comando.append("--sem-falhas")
-        arquivo = tempfile.NamedTemporaryFile(
-            prefix="simulador-", suffix=".log", delete=False, mode="w", encoding="utf-8"
+        codigo, resposta = comum.api(
+            "POST",
+            "/simulacao",
+            corpo={
+                "taxa": int(taxa),
+                "duracaoSegundos": int(duracao),
+                "empresas": int(empresas),
+                "percentualFalha": int(pct_falha),
+                "percentualDuplicado": int(pct_duplicado),
+                "semFalhas": bool(sem_falhas),
+            },
         )
-        proc = subprocess.Popen(
-            comando,
-            cwd=comum.RAIZ,
-            stdout=arquivo,
-            stderr=subprocess.STDOUT,
-            text=True,
+        if codigo == 202:
+            st.success("simulacao iniciada")
+            st.rerun()
+        elif codigo == 409:
+            st.warning("ja existe uma simulacao rodando: pare a atual antes de iniciar outra")
+        else:
+            st.error(f"falha ao iniciar: HTTP {codigo} - {resposta}")
+
+    codigo, estado = comum.api("GET", "/simulacao")
+    if codigo != 200:
+        st.warning(f"Nao consegui ler o estado da simulacao: HTTP {codigo} - {estado}")
+        estado = None
+    rodando = bool(estado and estado["rodando"])
+
+    if estado and estado.get("parametros"):
+        parametros = estado["parametros"]
+        st.caption(
+            f"ultima simulacao: {parametros['taxa']}/s por {parametros['duracaoSegundos']}s · "
+            f"{parametros['empresas']} empresas · falha {parametros['percentualFalha']}% · "
+            f"duplicado {parametros['percentualDuplicado']}%"
         )
-        arquivo.close()
-        st.session_state["simulacao"] = {
-            "proc": proc,
-            "log": Path(arquivo.name),
-            "comando": comando,
-            "inicio": time.time(),
-            "fim_visto": False,
-        }
+
+    if rodando and st.button("Parar simulacao"):
+        comum.api("DELETE", "/simulacao")
         st.rerun()
 
-    sim = st.session_state.get("simulacao")
-    rodando = bool(sim) and sim["proc"].poll() is None
-
-    if sim:
-        if rodando:
-            decorrido = time.time() - sim["inicio"]
-            st.warning(f"Simulador rodando ha {decorrido:.0f}s (PID {sim['proc'].pid}).")
-            if st.button("Parar simulador"):
-                parar_simulador(sim)
-                st.rerun()
-        else:
-            st.info(f"Simulador terminou (codigo {sim['proc'].returncode}).")
-        with st.expander("Comando executado"):
-            st.code(" ".join(sim["comando"]), language=None)
-
     @st.fragment(run_every=1 if rodando else None)
-    def saida():
-        sim = st.session_state.get("simulacao")
-        if not sim:
+    def acompanhar():
+        codigo, atual = comum.api("GET", "/simulacao")
+        if codigo != 200:
+            st.warning(f"nao consegui ler o estado da simulacao: HTTP {codigo}")
             return
-        try:
-            texto = sim["log"].read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            texto = ""
-        ultimas = "\n".join(texto.splitlines()[-15:]) or "(sem saida ainda)"
-        st.code(ultimas, language=None)
-        if sim["proc"].poll() is not None and not sim.get("fim_visto"):
-            sim["fim_visto"] = True
+        c1, c2, c3 = st.columns(3)
+        c1.metric("enviados", atual["enviados"])
+        c2.metric("aceitos (202)", atual["aceitos"])
+        c3.metric("erros", atual["erros"])
+        if atual["rodando"]:
+            st.session_state["simulacao_estava_rodando"] = True
+            st.caption(f"rodando desde {comum.quando(atual['inicio'])}")
+        elif st.session_state.pop("simulacao_estava_rodando", False):
             st.rerun(scope="app")
 
-    saida()
+    acompanhar()
 
     st.caption(
-        "Se fechar a aba com o simulador rodando, o processo filho continua ate "
-        "terminar a duracao configurada. Clique em Parar antes de sair."
+        "O agendador roda no servidor: fechar a aba nao para a simulacao. "
+        "Use Parar (ou a duracao configurada)."
     )

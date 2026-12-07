@@ -1,5 +1,4 @@
-# Dependencias Python da plataforma (fase 1). O venv fica em .venv/ na raiz.
+# Dependencias Python da plataforma (fase 2). O venv fica em .venv/ na raiz.
 #   python3 -m venv .venv
 #   ./.venv/bin/pip install -r scripts/plataforma/requirements.txt
 streamlit>=1.68
-psycopg[binary]>=3.2

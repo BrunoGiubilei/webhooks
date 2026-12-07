@@ -18,7 +18,7 @@ if str(SCRIPTS) not in sys.path:
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-PAGINAS = ("inicio", "eventos", "dados")
+PAGINAS = ("inicio", "eventos", "dados", "dlt")
 
 
 def testar_pagina(nome: str):

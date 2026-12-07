@@ -18,7 +18,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from plataforma.paginas import dados, eventos, inicio  # noqa: E402
+from plataforma.paginas import dados, dlt, eventos, inicio  # noqa: E402
 
 RAIZ = SCRIPTS.parent
 
@@ -34,6 +34,7 @@ navegacao = st.navigation(
             st.Page(inicio.render, title="Início", icon="🏠", url_path="inicio", default=True),
             st.Page(eventos.render, title="Gerar eventos", icon="📤", url_path="eventos"),
             st.Page(dados.render, title="Eventos recebidos", icon="🗄️", url_path="dados"),
+            st.Page(dlt.render, title="DLT", icon="♻️", url_path="dlt"),
         ],
         "Observabilidade": [
             st.Page(RAIZ / "scripts" / "painel.py", title="Métricas", icon="📈", url_path="metricas"),

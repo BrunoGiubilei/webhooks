@@ -51,12 +51,14 @@ webhooks/
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
     │   ├── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)
-    │   └── MetricasWebhook.java      (counter webhook.eventos{resultado})
+    │   ├── MetricasWebhook.java      (counter webhook.eventos{resultado})
+    │   ├── AssinaturaHmac.java       (HMAC compartilhado com o console)
+    │   └── api/                     (API do console: eventos, DLT e simulacao)
     ├── main/resources/application.yml
     ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
     ├── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
     │                                          MetricasWebhookTest, transacao/ExemploTransacaoTest)
-    └── scripts/simular-carga.py, scripts/painel.py (venv em .venv, Streamlit)
+    └── scripts/simular-carga.py, scripts/painel.py, scripts/plataforma/ (venv em .venv, Streamlit + API)
 ```
 
 ## Convenções

@@ -129,6 +129,12 @@ kubectl get pods -l app=webhook-receiver    # app no cluster k3d (se estiver usa
 
 Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `application.yml`, `docker-compose.yml`, `ProcessadorWebhook.java`, `WebhookListener.java`, `KafkaConfig.java`.
 
+## Plataforma do cliente (projeto paralelo)
+
+- **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
+- **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as 5 paginas com AppTest.
+- Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente".
+
 ## Armadilhas já encontradas
 
 - `docker compose exec` com heredoc/pipe exige **`-T`** ("the input device is not a TTY").
@@ -149,6 +155,8 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - `json.dumps` do Python gera `{"falhar": true}` (com espaço) e o `ProcessadorWebhook` procura a substring exata `"falhar":true`: o evento de falha virou sucesso. No simulador, use `separators=(",", ":")`. Defeito de desenho real: decisão de negócio por substring de string crua é frágil.
 - `while True` em script Streamlit **trava os widgets** (o rerun só acontece quando o script termina). Use `@st.fragment(run_every=...)`. Para testar painel sem navegador: `streamlit.testing.v1.AppTest`.
 - `st.form("x")` ocupa a chave `x` no `st.session_state`: guardar estado próprio na mesma chave estoura `StreamlitWidgetAlreadyInstantiatedError`. Use chaves diferentes (ex.: form `simulador`, estado `simulacao`).
+- **Spring Boot 4 usa Jackson 3** (`tools.jackson.databind.ObjectMapper`) em runtime; `com.fasterxml.jackson` só aparece em escopo de teste. Importar o pacote antigo compila nos testes e quebra em runtime.
+- `NamedParameterJdbcTemplate` não tem `queryForList(String, Class)` (é método de `JdbcTemplate`): use `query(sql, Map.of(), (rs, n) -> rs.getString(1))` ou `getJdbcTemplate()`.
 - `python3 -m venv` falha no Mint/Ubuntu 24 sem `sudo apt install python3.12-venv` (falta `ensurepip`).
 - `pkill` na app mata controller **e** consumidor: o painel passa a dar `Connection refused` (correto — a app morreu). Para simular só o consumidor fora, subir com `--spring.kafka.listener.auto-startup=false`: o `POST /webhooks` continua 202, o grupo fica sem membros e o LAG cresce. Nesse estado as métricas do cliente Kafka **não existem** (não é zero, é série ausente).
 - Janela fixa de painel esconde teste pequeno depois de um pico grande (600 req/s achata 6 eventos). Solução: janela em segundos (30 s a 15 min) + **marco de cenário** — `scripts/cenarios.sh` escreve `app-cenario.marco` e o painel zera o histórico ao ver o mtime mudar. Mesma ideia de *deploy marker*/anotação no Datadog.

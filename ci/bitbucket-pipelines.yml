@@ -1,0 +1,57 @@
+# Equivalente do Jenkinsfile no Bitbucket Pipelines.
+# Comparacao para estudo: aqui nao ha job criado na UI - o YAML E o job.
+# O runner e efemero (container por step), o cache e declarado no YAML, e
+# variavel/segredo vem de Repository settings (nunca do git).
+image: eclipse-temurin:21
+
+definitions:
+  services:
+    docker:
+      memory: 1024
+  caches:
+    maven: ~/.m2/repository
+    maven-wrapper: ~/.m2/wrapper
+
+pipelines:
+  # Pull request: testa e empacota, mas NAO publica.
+  pull-requests:
+    '**':
+      - step:
+          name: Testes
+          caches: [maven, maven-wrapper]
+          script:
+            - ./mvnw -B test
+      - step:
+          name: Pacote
+          caches: [maven, maven-wrapper]
+          script:
+            - ./mvnw -B -DskipTests package
+          artifacts:
+            - target/*.jar
+
+  branches:
+    main:
+      - step:
+          name: Testes e pacote
+          caches: [maven, maven-wrapper]
+          script:
+            - ./mvnw -B test
+            - ./mvnw -B -DskipTests package
+          artifacts:
+            - target/*.jar
+      - step:
+          name: Imagem Docker
+          services: [docker]
+          script:
+            # $BITBUCKET_COMMIT e o equivalente do GIT_COMMIT no Jenkins.
+            - docker build -t webhook-receiver:$BITBUCKET_COMMIT .
+
+      - step:
+          name: Deploy no k3d
+          # ATENCAO: so faz sentido em runner self-hosted com acesso ao cluster.
+          # No runner da nuvem nao existe k3d/kubectl apontando para a sua maquina.
+          # Em producao, kubeconfig/segredo viriam de Repository variables.
+          script:
+            - k3d image import webhook-receiver:$BITBUCKET_COMMIT -c webhooks
+            - kubectl set image deployment/webhook-receiver app=webhook-receiver:$BITBUCKET_COMMIT
+            - kubectl rollout status deployment/webhook-receiver --timeout=180s

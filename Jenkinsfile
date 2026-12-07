@@ -15,6 +15,14 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '10'))
     }
 
+    parameters {
+        // Build sempre roda; publicar no cluster e sob demanda. Em um
+        // Multibranch Pipeline daria para trocar por when { branch 'main' },
+        // mas no job simples o GIT_BRANCH nem sempre esta preenchido.
+        booleanParam(name: 'DEPLOY', defaultValue: true,
+                     description: 'Publicar no k3d e rodar o smoke test?')
+    }
+
     environment {
         IMAGEM    = 'webhook-receiver'
         // Tag = commit curto: da para correlacionar o pod rodando com o
@@ -52,8 +60,13 @@ pipeline {
         }
 
         stage('Deploy no k3d') {
-            // So a branch principal publica; PR/feature roda ate a imagem.
-            when { branch 'main' }
+            // PR/feature roda ate a imagem; a branch principal publica.
+            when {
+                allOf {
+                    expression { params.DEPLOY }
+                    not { changeRequest() }
+                }
+            }
             steps {
                 // O no do k3d nao puxa do docker local: importa a imagem.
                 sh "k3d image import ${IMAGEM}:${TAG} -c ${CLUSTER}"
@@ -66,7 +79,12 @@ pipeline {
         }
 
         stage('Smoke test') {
-            when { branch 'main' }
+            when {
+                allOf {
+                    expression { params.DEPLOY }
+                    not { changeRequest() }
+                }
+            }
             steps {
                 // O Service e ClusterIP: de dentro do cluster nao ha IP
                 // publico. Port-forward da um caminho e o script confere

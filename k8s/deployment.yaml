@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook-receiver
+  labels:
+    app: webhook-receiver
+spec:
+  # O HPA controla este numero depois; 1 e o ponto de partida.
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: webhook-receiver
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0     # nunca derruba o antigo antes do novo estar READY
+  template:
+    metadata:
+      labels:
+        app: webhook-receiver
+    spec:
+      # Maior que preStop (5 s) + timeout-per-shutdown-phase (25 s).
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: webhook-receiver:0.0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: webhook-config
+            - secretRef:
+                name: webhook-segredo
+          resources:
+            # requests e o que o scheduler reserva e o que o HPA usa como base
+            # do percentual de CPU. limits sem CPU de proposito: limite de CPU
+            # causa throttling e piora a latencia de p99; o isolamento fica no
+            # request. Limite de MEMORIA existe porque o JVM precisa dele para
+            # calcular o heap (MaxRAMPercentage) e para virar OOMKilled em vez
+            # de derrubar o no.
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              memory: 512Mi
+          # startup: da tempo do JVM subir (ate 60 s) sem o liveness matar o pod.
+          # liveness: reinicia se travar. NAO deve olhar dependencia externa,
+          #           senao uma falha do Kafka reinicia todos os pods em cascata.
+          # readiness: tira do Service sem matar o pod.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              # Da tempo do kube-proxy/endpoints pararem de mandar trafego
+              # antes do SIGTERM. Sem isso, requisicoes caem em pod morrendo.
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp     # Tomcat e o JVM precisam escrever em /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

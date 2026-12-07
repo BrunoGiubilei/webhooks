@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-receiver
+  labels:
+    app: webhook-receiver
+spec:
+  # ClusterIP: so acessivel dentro do cluster (para testar: kubectl port-forward).
+  # O balanceamento e feito pelo kube-proxy entre os pods READY - pod fora do
+  # readinessProbe sai dos endpoints e deixa de receber trafego.
+  type: ClusterIP
+  selector:
+    app: webhook-receiver
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

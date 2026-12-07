@@ -1,0 +1,26 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: webhook-receiver
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: webhook-receiver
+  minReplicas: 1
+  # 5 de proposito: e MAIOR que o numero de particoes (3). Serve para mostrar
+  # que os pods 4 e 5 sobem e ficam ociosos - consumidor Kafka nao escala
+  # alem do numero de particoes.
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # Percentual do REQUESTS (200m), nao do limite.
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      # Evita flapping: so reduz depois de 60 s estavel.
+      stabilizationWindowSeconds: 60

@@ -1,0 +1,18 @@
+# Configuracao NAO secreta, injetada como variaveis de ambiente.
+# O Spring faz relaxed binding: SPRING_DATASOURCE_URL -> spring.datasource.url.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webhook-config
+  labels:
+    app: webhook-receiver
+data:
+  # host.k3d.internal e o nome que o k3d injeta no CoreDNS apontando para o
+  # host (172.19.0.1). Em producao seria o DNS do Service do Kafka/Postgres:
+  #   kafka.kafka.svc.cluster.local:9092
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: host.k3d.internal:29092
+  SPRING_DATASOURCE_URL: jdbc:postgresql://host.k3d.internal:5433/webhooks
+  SPRING_DATASOURCE_USERNAME: webhooks
+  # Redundante com o application.yml, mas deixa explicito no manifesto que as
+  # probes existem (e nao dependem do auto-detect do Spring).
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"

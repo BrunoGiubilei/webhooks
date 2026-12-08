@@ -28,7 +28,7 @@ A app roda de duas formas: **local** (`./mvnw spring-boot:run`, porta 8080) ou *
 |---|---|---|
 | Recepção | Spring Boot 4.2, Java 21: HMAC-SHA256, publica no Kafka com chave `empresa_erp_evento` | `src/main/java/.../WebhookController.java` |
 | Consumo | `@KafkaListener` (grupo `processador-webhooks`) → `ProcessadorWebhook` idempotente | `WebhookListener`, `ProcessadorWebhook` |
-| Banco | Postgres 16, tabela `webhook` (status 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado/duplicado) | `db/init/01-webhook.sql` |
+| Banco | Postgres 16, tabelas do modelo ERP (`empresa`, `erp`, `evento`, `cliente`, `deposito`, `produto`, `estoque`, `movimentacao_estoque`) + inbox `webhook` (status 1–5) | `src/main/resources/db/migration/` |
 | Resiliência | Retry bloqueante com backoff → DLT `webhooks-dlt` → status 4 em `REQUIRES_NEW` | `KafkaConfig`, `RegistradorFalha` |
 | Observabilidade | Actuator/Micrometer: counter por resultado, lag do broker por partição, gauge de status; painel Streamlit | `MetricasWebhook`, `MetricasKafka`, `MetricasStatus`, `scripts/painel.py` |
 | Testes | 15 testes (Mockito no controller/processador, proxy de `@Transactional`, métricas, contexto) | `./mvnw test` |

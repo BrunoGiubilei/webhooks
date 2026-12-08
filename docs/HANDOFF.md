@@ -64,7 +64,15 @@
 
 Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
-## Esquema do banco (`db/init/01-webhook.sql`)
+## Esquema do banco (Flyway, `src/main/resources/db/migration/`)
+
+- `V1__schema_inicial.sql`: o schema que existia antes (era `db/init/01-webhook.sql` + `02-cliente.sql`).
+  Em banco existente, `baseline-on-migrate` + `baseline-version=1` marcam a V1 como aplicada sem executar.
+- `V2__modelo_erp.sql`: cadastros (`empresa`, `erp`, `evento`), `cliente` com FK, usuários
+  (`perfil`, `usuario`, `usuario_perfil`), `deposito`, `produto`, `estoque` e `movimentacao_estoque`
+  + backfill dos textos antigos + seeds. Próximas regras: `V3__...`, `V4__...` (nunca editar uma aplicada).
+
+A tabela `webhook` continua a mesma (inbox/auditoria):
 
 ```sql
 CREATE TABLE webhook (
@@ -137,9 +145,12 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 
 ## Modelo ERP vivo (plano em `~/.opencode/plan/modelo-erp-vivo.md`)
 
-- **Fase 1 (08/12): feita** — `ServicoRecebimento` (resolve o segredo, confere/gera HMAC e publica no Kafka) extraído do `WebhookController`; `POST /api/webhooks` autenticado recebe `{empresa, erp, evento, body}` e assina no servidor; o console e o `SimulacaoServico` usam o mesmo caminho (o console não conhece mais `WEBHOOK_SEGREDO`). Testes: `./mvnw test` 37/37 e `teste_smoke.py` 7/7. Próxima: fase 2 (Flyway + schema novo).
+- **Fase 1 (08/12): feita** — `ServicoRecebimento` (resolve o segredo, confere/gera HMAC e publica no Kafka) extraído do `WebhookController`; `POST /api/webhooks` autenticado recebe `{empresa, erp, evento, body}` e assina no servidor; o console e o `SimulacaoServico` usam o mesmo caminho (o console não conhece mais `WEBHOOK_SEGREDO`). Testes: `./mvnw test` 37/37 e `teste_smoke.py` 7/7.
+- **Fase 2 (08/12): feita** — Flyway com `spring-boot-starter-flyway` + `flyway-database-postgresql`; `V1` documenta o schema antigo e `V2` cria o modelo ERP com backfill e seeds; `db/init` removido do repo e do `docker-compose.yml`. Banco de dev migrado com baseline 1 + V2 (2 clientes preservados, 5628 webhooks intactos). Próxima: fase 3 (catálogos e administração).
 
 ## Armadilhas já encontradas
+
+- **Spring Boot 4 modularizou o Flyway**: só `flyway-core` no classpath não liga a auto-configuração (nada de migração roda e o teste passa sem migrar). Precisa do `spring-boot-starter-flyway` (módulo `spring-boot-flyway`). Sintoma: `flyway_schema_history` simplesmente não existe depois de subir a app.
 
 - **Console não pode assinar webhook de cliente cadastrado.** O segredo do cliente é mascarado na API de propósito, então o console não tem como reproduzi-lo: assinar com `WEBHOOK_SEGREDO` (global) dá 401 quando o par empresa/ERP tem segredo próprio. A correção é enviar pela API (`POST /api/webhooks`), que resolve o segredo no servidor.
 
@@ -164,7 +175,7 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Spring Boot 4 usa Jackson 3** (`tools.jackson.databind.ObjectMapper`) em runtime; `com.fasterxml.jackson` só aparece em escopo de teste. Importar o pacote antigo compila nos testes e quebra em runtime.
 - `NamedParameterJdbcTemplate` não tem `queryForList(String, Class)` (é método de `JdbcTemplate`): use `query(sql, Map.of(), (rs, n) -> rs.getString(1))` ou `getJdbcTemplate()`.
 - Spring Security 7 inclui a autoridade interna `FACTOR_PASSWORD` no `Authentication`: ao listar perfis para a UI, filtre só `ROLE_*`.
-- `db/init/*.sql` só roda na **primeira** criação do volume: no volume existente, aplique na mão (`docker compose exec -T postgres psql -U webhooks -d webhooks < db/init/02-cliente.sql`).
+- `db/init/*.sql` não existe mais: o schema é do Flyway. Em banco antigo sem `flyway_schema_history`, o baseline marca a V1 como aplicada e só a V2 roda; em banco vazio, V1 e V2 rodam em ordem. Nunca edite migração já aplicada (checksum).
 - HTTP Basic sem TLS e segredo de cliente em texto puro no banco são aceitáveis só no estudo local: em produção, HTTPS + cofre/KMS (o HMAC precisa do segredo recuperável, não de hash).
 - O Postgres do compose tem `max_connections=30` e cada app Spring segura 10 (Hikari): com duas apps no ar, `./mvnw test` estoura "too many clients already". Pare uma instância antes de rodar a suíte.
 - **Depois de reboot do PC**, o nó do k3d pode voltar `NotReady` porque os certificados do kubelet foram gerados com o relógio adiantado (RTC em TZ local + NTP corrigindo depois do boot). Sintoma: `x509: certificate ... not yet valid` no `docker logs k3d-webhooks-server-0`. **Causa raiz:** `timedatectl` mostra `RTC in local TZ: yes` — o RTC guarda UTC e o sistema lê como -03, então no boot o relógio fica ~3h adiantado até o NTP. Correção permanente: `sudo timedatectl set-local-rtc 0`. O `./scripts/plataforma.sh subir` detecta e repara sozinho (espera o NTP sincronizar, compara o `notBefore` do certificado com o relógio, apaga `client-kubelet.crt`/`serving-kubelet.crt` e reinicia o nó); ele só aceita o nó Ready quando o heartbeat é recente, porque status Ready velho (de antes do reboot) engana.

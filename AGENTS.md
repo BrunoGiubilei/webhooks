@@ -38,14 +38,14 @@ webhooks/
 │   ├── ESTUDOS.md               <- história UP Vendas, comparação com Kafka, GCP, observabilidade, respostas-chave
 │   └── COMANDOS.md              <- comandos de terminal de cada tarefa
 ├── docker-compose.yml           <- Kafka (apache/kafka:3.9.0) + Postgres 16
-├── db/init/01-webhook.sql       <- criação da tabela webhook (roda só na 1ª criação do volume)
 ├── scripts/testar-webhooks.sh   <- 6 cenários de teste via curl
 ├── pom.xml / mvnw / .mvn
 └── src/
     ├── main/java/dev/bruno/webhookreceiver/
     │   ├── WebhookReceiverApplication.java
     │   ├── KafkaConfig.java          (tópicos "webhooks"/"webhooks-dlt", 3 partições; DefaultErrorHandler)
-    │   ├── WebhookController.java    (POST /webhooks; HMAC; publica no Kafka)
+    │   ├── WebhookController.java    (POST /webhooks; HMAC delegado ao ServicoRecebimento)
+    │   ├── ServicoRecebimento.java   (resolve segredo, confere/gera HMAC, publica no Kafka)
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
@@ -53,15 +53,16 @@ webhooks/
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)
     │   ├── MetricasWebhook.java      (counter webhook.eventos{resultado})
     │   ├── AssinaturaHmac.java       (HMAC compartilhado com o console)
-    │   └── api/                     (API do console: eventos, DLT e simulacao)
+    │   └── api/                     (API do console: eventos, DLT, simulacao, envio e clientes)
     ├── main/resources/application.yml
     ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
+    ├── main/resources/db/migration/  (Flyway: V1 = schema que existia antes, V2 = modelo ERP vivo)
     ├── test/java/dev/bruno/webhookreceiver/ (WebhookControllerTest, ProcessadorWebhookTest,
     │                                          MetricasWebhookTest, SegredoServiceTest, api/, transacao/)
     └── scripts/simular-carga.py, scripts/painel.py, scripts/plataforma/ (venv em .venv, Streamlit + API)
 ```
 
-O `db/init` tem `01-webhook.sql` (tabela `webhook`) e `02-cliente.sql` (segredo HMAC por empresa/ERP).
+O schema é versionado pelo Flyway em `src/main/resources/db/migration/`: `V1__schema_inicial.sql` documenta o passado (`webhook` + `cliente`) e `V2__modelo_erp.sql` cria o modelo vivo (empresa, erp, evento, usuario, deposito, produto, estoque, movimentacao) com backfill e seeds. O `docker-compose.yml` não monta mais `db/init`.
 
 ## Convenções
 

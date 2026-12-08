@@ -1,4 +1,9 @@
 spring:
+  flyway:
+    # O banco ja existia antes do Flyway: marca a V1 como aplicada (baseline)
+    # em vez de reexecutar o passado. Banco vazio roda V1 e V2 normalmente.
+    baseline-on-migrate: true
+    baseline-version: 1
   kafka:
     bootstrap-servers: localhost:9092
     consumer:

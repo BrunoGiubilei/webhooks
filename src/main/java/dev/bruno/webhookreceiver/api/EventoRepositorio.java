@@ -111,7 +111,14 @@ public class EventoRepositorio {
                 distintos("SELECT DISTINCT erp FROM webhook ORDER BY erp"),
                 distintos("SELECT DISTINCT evento FROM webhook ORDER BY evento"),
                 jdbc.query(
-                        "SELECT empresa, erp FROM cliente WHERE ativo ORDER BY empresa, erp",
+                        """
+                        SELECT e.nome AS empresa, r.codigo AS erp
+                        FROM cliente c
+                        JOIN empresa e ON e.id = c.empresa_id
+                        JOIN erp r ON r.id = c.erp_id
+                        WHERE c.ativo
+                        ORDER BY e.nome, r.codigo
+                        """,
                         Map.of(),
                         (rs, n) -> new OpcaoCliente(rs.getString("empresa"), rs.getString("erp"))));
     }

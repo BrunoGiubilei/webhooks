@@ -44,7 +44,6 @@ services:
       - "5433:5432"                 # 5433 para não colidir com Postgres local
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=30"]
 volumes:
   pgdata:

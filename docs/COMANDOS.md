@@ -266,8 +266,16 @@ curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 python3 -m venv .venv
 ./.venv/bin/pip install -r scripts/plataforma/requirements.txt
 
-# volume existente: aplica a tabela cliente (db/init so roda no primeiro volume)
-docker compose exec -T postgres psql -U webhooks -d webhooks < db/init/02-cliente.sql
+# backup antes de migrar (sempre!)
+docker compose exec -T postgres pg_dump -U webhooks webhooks > /tmp/opencode/backup.sql
+
+# schema agora e do Flyway (a app aplica no boot; o plugin roda na mao)
+./mvnw flyway:info                     # versoes aplicadas x pendentes
+./mvnw flyway:migrate                  # aplica o que falta no banco de application.yml
+./mvnw flyway:migrate -Dflyway.url=jdbc:postgresql://localhost:5433/outro_banco
+./mvnw flyway:info -Dflyway.url=... -Dflyway.user=... -Dflyway.password=...
+# banco antigo (sem flyway_schema_history): -Dflyway.baselineOnMigrate=true -Dflyway.baselineVersion=1
+# nunca edite migracao aplicada: o checksum muda e o Flyway recusa. Crie a V3.
 
 # subir o console (app Spring Boot e Postgres no ar; metricas com perfil local)
 ./.venv/bin/streamlit run scripts/plataforma/app.py

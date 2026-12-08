@@ -1,13 +1,13 @@
 # AGENTS.md — instruções para qualquer agente de IA neste projeto
 
 > Lido automaticamente pelo OpenCode e por vários outros agentes. O Claude Code lê o `CLAUDE.md`, que aponta para este arquivo.
-> **Antes de qualquer coisa, leia `docs/HANDOFF.md`** (estado atual e próximo passo) e depois `docs/ENTREVISTA.md` (por que este projeto existe).
+> **Antes de qualquer coisa, leia `docs/HANDOFF.md`** (estado atual e próximo passo) e depois `docs/ESTUDOS.md` (conceitos praticados e anotações de estudo).
 
 ## O que é este projeto
 
-Projeto de **estudo prático** do Bruno (dev com 15+ anos, Java backend, filas de webhook, integrações ERP/Protheus, Python/Streamlit) para se preparar para uma **entrevista técnica de Desenvolvedor Back end Java Sênior** (FCamara/Certsys, via Gupy, remota). Prazo para fazer a entrevista: **29/12/2026**.
+Projeto de **estudo prático** do Bruno (dev com 15+ anos, Java backend, filas de webhook, integrações ERP/Protheus, Python/Streamlit), usado como **centralizador de estudos de ferramentas de backend**: Kafka, Spring Boot, PostgreSQL, Kubernetes, CI/CD, GCP e observabilidade.
 
-O objetivo NÃO é entregar um produto. É o Bruno **aprender fazendo** o que a vaga pede e conseguir **explicar com segurança** cada decisão. Ele conhece a teoria de Kafka, mas nunca usou na prática; também são lacunas Spring Boot, JUnit/Mockito, GCP, Dataflow, Spanner, Datadog e Kubernetes.
+O objetivo NÃO é entregar um produto. É o Bruno **aprender fazendo** e conseguir **explicar com segurança** cada decisão. Ele conhece a teoria de Kafka, mas nunca a usou na prática; também estuda Spring Boot, JUnit/Mockito, GCP, Dataflow, Spanner, Datadog e Kubernetes.
 
 O sistema: receptor de webhooks (Spring Boot) que valida assinatura HMAC-SHA256, publica no Kafka com chave `empresa_erp_evento`, e um consumidor idempotente que registra cada evento em PostgreSQL (tabela `webhook`, status 1–5). É uma reimplementação com Kafka do sistema que ele construiu na UP Vendas (tabela como fila + daemon + FIFO + flock).
 
@@ -16,7 +16,7 @@ O sistema: receptor de webhooks (Spring Boot) que valida assinatura HMAC-SHA256,
 - **Idioma:** português do Brasil.
 - **Estilo:** prático, **passo a passo**, com comandos de terminal que ele possa copiar. Ele usa **Linux Mint, LazyVim (Neovim) e terminal; sem IDE pesada.**
 - **Um passo por vez.** Dê o passo, peça a saída/resultado, interprete com ele, só então avance. Ele costuma colar a saída dos comandos.
-- **Explique o porquê**, sempre ligando ao que pode ser perguntado na entrevista (trade-offs, o que dizer em voz alta). No fim de cada etapa, dê "como contar isso na entrevista".
+- **Explique o porquê**, sempre ligando à teoria por trás da prática (trade-offs, o que dizer em voz alta). No fim de cada etapa, dê "como explicar isso".
 - **Seja honesto sobre erros e limites.** Se um comando que você passou falhou, assuma, corrija e explique a causa (já aconteceu: `docker compose exec` com heredoc precisa de `-T`; recuo errado no YAML).
 - **Não pule etapas nem refatore o que já funciona** sem motivo. Cada etapa termina com teste/verificação e **commit pequeno**.
 - Não invente o estado do projeto: se precisar ver um arquivo, peça `cat` ou leia a pasta.
@@ -35,7 +35,7 @@ webhooks/
 ├── AGENTS.md / CLAUDE.md        <- este arquivo (e o ponteiro para o Claude Code)
 ├── docs/
 │   ├── HANDOFF.md               <- estado atual, decisões, próximo passo (LEIA PRIMEIRO)
-│   ├── ENTREVISTA.md            <- vaga, história UP Vendas, comparação com Kafka, respostas-chave
+│   ├── ESTUDOS.md               <- história UP Vendas, comparação com Kafka, GCP, observabilidade, respostas-chave
 │   └── COMANDOS.md              <- comandos de terminal de cada tarefa
 ├── docker-compose.yml           <- Kafka (apache/kafka:3.9.0) + Postgres 16
 ├── db/init/01-webhook.sql       <- criação da tabela webhook (roda só na 1ª criação do volume)

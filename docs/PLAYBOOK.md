@@ -1,6 +1,6 @@
 # PLAYBOOK — subir tudo neste PC e simular um cenário real
 
-> Leia junto com `docs/HANDOFF.md` (estado atual), `docs/COMANDOS.md` (receitas) e `docs/ENTREVISTA.md` (contexto da vaga).
+> Leia junto com `docs/HANDOFF.md` (estado atual), `docs/COMANDOS.md` (receitas) e `docs/ESTUDOS.md` (conceitos praticados).
 > Este arquivo responde: "o que eu construí aqui, como subo tudo fora do OpenCode e como isso viraria produção?"
 
 ## Visão em 30 segundos
@@ -208,5 +208,5 @@ As fontes de dados já existem: Postgres (tabela `webhook`), `/actuator/promethe
 
 - `docs/HANDOFF.md` — estado atual, decisões e armadilhas.
 - `docs/COMANDOS.md` — receitas de terminal por tema (Kafka, banco, k8s, Jenkins).
-- `docs/ENTREVISTA.md` — vaga, história e respostas-chave.
+- `docs/ESTUDOS.md` — conceitos praticados, comparações entre ferramentas e respostas-chave.
 - `scripts/cenarios.sh`, `scripts/painel.py`, `scripts/simular-carga.py`, `scripts/testar-webhooks.sh`.

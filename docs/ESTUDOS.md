@@ -1,12 +1,12 @@
-# ENTREVISTA — contexto da vaga e roteiro de respostas
+# ESTUDOS — conceitos praticados neste projeto
 
-## A vaga
-Desenvolvedor(a) Back end Java **Sênior**, remota, FCamara em parceria com a Certsys, via Gupy. Etapas: cadastro, entrevista R&S, **técnica (a próxima)**, CV ao cliente, entrevista com cliente, proposta, contratação. Prazo para fazer a entrevista: 29/12/2026.
+Caderno de estudo do projeto: o que foi praticado, comparações entre ferramentas e respostas curtas para consultar depois.
 
-**Stack:** GCP, Java, Python, Dataflow, Kafka, MySQL, Spanner, Datadog, SQL complexo, CI/CD (Jenkins, Bitbucket, Spinnaker), Docker/Kubernetes, REST/JSON, métodos ágeis.
+## Temas de estudo
+**Ferramentas e assuntos:** Kafka, Spring Boot, PostgreSQL/SQL complexo, Kubernetes, Docker, CI/CD (Jenkins, Bitbucket, Spinnaker), GCP (Pub/Sub, Dataflow, Spanner), Datadog/observabilidade, JUnit/Mockito, REST/JSON.
 
-**Pontos fortes do Bruno:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas), integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
-**Lacunas (conhece a teoria, sem prática):** Kafka (em andamento neste projeto), Spring Boot, JUnit/Mockito (em andamento), e fracos em GCP, Dataflow, Spanner, Datadog, Kubernetes.
+**Base prática:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas), integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
+**Praticado neste projeto:** Kafka, Spring Boot, JUnit/Mockito, GCP, Dataflow, Spanner, Datadog, Kubernetes (registrado abaixo).
 
 ## História principal: sistema de webhooks da UP Vendas
 
@@ -14,7 +14,7 @@ Desenvolvedor(a) Back end Java **Sênior**, remota, FCamara em parceria com a Ce
 - Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado; request e response ficam na tabela. Retentativa com coluna de agendamento.
 - Um `.jar` (daemon) em outra VM, acionado por cron/.service a cada minuto: `--verificar-fila` busca pendentes e dispara `--processar-webhook` via FIFO com chave composta `fifo_empresa_erp_evento` (ordem por chave). Concorrência por `flock`; um "lixeiro" na query de pendentes devolve à fila eventos presos em status 2. Monitoramento com Streamlit.
 
-**Pontos que o entrevistador pode cutucar (preparar resposta honesta):**
+**Pontos de atenção (perguntas que o estudo deve responder):**
 - `flock` só vale em uma máquina -> evolução: `SELECT ... FOR UPDATE SKIP LOCKED` ou Kafka (é o que este projeto demonstra).
 - Critério do lixeiro: só tempo, ou também verificava se o worker estava vivo?
 - Limite de tentativas / poison message (hoje: DLQ no item 3).
@@ -103,4 +103,4 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 - ~~SQL complexo~~, ~~Spring Boot~~, ~~GCP~~ e ~~Datadog~~: feitos e registrados acima.
 - Kubernetes: Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; como o consumer group escala com réplicas até o nº de partições.
 - CI/CD: Jenkins (pipeline), Bitbucket, Spinnaker (deploy), Docker.
-- Playbook final de perguntas e respostas + simulado.
+- Playbook final de perguntas e respostas.

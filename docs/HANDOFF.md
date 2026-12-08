@@ -1,6 +1,6 @@
 # HANDOFF — estado do projeto e como continuar
 
-Última atualização: 07/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ENTREVISTA.md` (contexto da vaga).
+Última atualização: 08/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ESTUDOS.md` (conceitos e anotações de estudo).
 
 ## Resumo em 5 linhas
 
@@ -8,7 +8,7 @@
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
 4. Testes: 15 no total. Controller 3 (Mockito), contexto 1, `ProcessadorWebhook` 5, `MetricasWebhook` 2 e `transacao/ExemploTransacaoTest` 4 (este último precisa do Postgres no ar).
-5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (simulado de entrevista + playbook final).**
+5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
 
@@ -19,12 +19,12 @@
 - [x] **Item 2 — Postgres + consumidor idempotente:** Postgres 16 no compose (porta host **5433**), tabela `webhook`, `ProcessadorWebhook`. Validado com reset de offsets (`--to-earliest`): tabela ficou com 38 linhas (35 status 3, 3 status 5) e a contagem **não mudou** após o segundo reprocessamento do tópico inteiro.
 - [x] **Item 3 — Retry + DLQ + status 4:** `DefaultErrorHandler` com `FixedBackOff(1000ms, 2)` (3 execuções, bloqueante = preserva a ordem por chave); esgotado, `DeadLetterPublishingRecoverer` publica em **`webhooks-dlt`** (sufixo `-dlt` da Spring Kafka 4.x) e `RegistradorFalha` grava status 4 em `REQUIRES_NEW`. Validado: 3 tentativas no log, mensagem na DLT com headers `kafka_dlt-original-*`, linha status 4 com `tentativas = 3`, LAG 0 (offset confirmado), nenhuma linha status 2/3 do evento com falha (rollback provado).
 - [ ] **Item 4 — Estudar (EM ANDAMENTO):** SQL já praticado no banco (300k linhas de estudo): `EXPLAIN (ANALYZE, BUFFERS)`, Seq/Index/Index Only Scan, índice parcial x completo, índice *covering* com `INCLUDE`, `VACUUM`/visibility map, CTE + `FILTER`, window function x `DISTINCT ON`, `FOR UPDATE SKIP LOCKED`. **Spring Boot a fundo: feito** — `@ConfigurationProperties` tipado + Bean Validation (erro de binding derruba o boot), Actuator com `health` (`db`, `diskSpace`, `ssl`, `livenessState`, `readinessState`), `show-details` movido para o perfil `local`, e prova por teste do proxy de `@Transactional` (auto-invocação, `REQUIRES_NEW`, checked x `rollbackFor`). **Datadog/observabilidade: feito** — Micrometer + `/actuator/prometheus` no perfil local, counter de negócio `webhook.eventos{resultado}`, simulador de carga (`scripts/simular-carga.py`) e painel Streamlit (`scripts/painel.py`) que deriva taxa do counter e plota gauge. **Segunda rodada (03/12):** gauge de lag lido **no broker** (`MetricasKafka`: `webhook.lag.broker{partition}` + `webhook_lag_broker_mensagens`, porque o `records-lag-max` do cliente congela no retry), gauge `webhook.status{status}` (`MetricasStatus`, `GROUP BY status` a cada 5 s) para confrontar counter x banco, painel com lag broker x cliente e gráfico de consistência, e `scripts/cenarios.sh` terminando cada cenário com conferências `OK/FALHOU` (sai 1 se falhar). Os 5 cenários passaram em 03/12. **Kubernetes (07/12): feito** — imagem Docker em camadas, manifests em `k8s/` (ConfigMap, Secret, Service ClusterIP, Deployment com probes/rolling update/securityContext/shutdown gracioso, HPA 1–5), app rodando no cluster k3d `webhooks` e testada com `kubectl port-forward` + `testar-webhooks.sh` (15/15). **HPA validado em 07/12:** metrics-server instalado com `--kubelet-insecure-tls`, escala 1→5 sob carga (100 req/s) e volta a 1 após a janela de estabilização; com 5 pods só 3 recebem partição (2 ociosos). Painel Streamlit lendo o Prometheus da app no cluster via `port-forward`. **CI/CD (07/12): feito** — Jenkins local em Docker (`ci/jenkins.yaml` via JCasC), `Jenkinsfile` declarativo rodando de verdade: testes → pacote → imagem `webhook-receiver:<commit>` → `k3d image import` → `kubectl set image` + `rollout status` → smoke test (15/15). Deployment confirmado na imagem do commit. `ci/bitbucket-pipelines.yml` escrito como equivalente; Spinnaker estudado conceitualmente.
-- [ ] **Item 5 — Simulado de entrevista** e **playbook final** de perguntas e respostas (consolidar `docs/ENTREVISTA.md`).
+- [ ] **Item 5 — Playbook final** de perguntas e respostas (consolidar `docs/ESTUDOS.md`).
 - Opcional/melhorias já discutidas: teste de `ProcessadorWebhook` (Mockito com `JdbcTemplate` ou Testcontainers); `@WebMvcTest` para o 400 de header ausente; atraso do listener por propriedade (`webhook.atraso-ms`) em vez de `Thread.sleep` comentado; empresa/erp/evento como **headers do Kafka** em vez de colados na chave (`split("_", 3)` é frágil); padrão **outbox** quando houver dual write.
 
 ## Decisões de desenho (e por quê)
 
-| Decisão | Por quê (resposta de entrevista) |
+| Decisão | Por quê (explicação para defender a escolha) |
 |---|---|
 | Chave Kafka = `empresa_erp_evento` | Mesma chave -> mesma partição -> ordem garantida por chave. Equivale ao `fifo_empresa_erp_evento` da UP Vendas. |
 | Tópico `webhooks` com 3 partições | Escala horizontal: até 3 consumidores do mesmo grupo dividem as partições. Chaves diferentes processam em paralelo. |
@@ -100,18 +100,16 @@ Os scripts de `db/init` só rodam na **primeira** criação do volume. Para recr
 
 Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (usuário/senha `webhooks`, só estudo local). Dependências: spring-kafka, spring-boot-starter-web, `spring-boot-starter-jdbc`, driver `postgresql`, `spring-boot-starter-test`.
 
-## PRÓXIMO PASSO — Item 4: estudo para a entrevista
+## PRÓXIMO PASSO — consolidar o playbook
 
-Entrevista em **29/12/2026**. Feitos: SQL, Spring Boot a fundo, GCP, Datadog/observabilidade e Kubernetes (k3d). Ordem sugerida para o que falta, ligando cada tema a algo deste projeto:
+Feitos: SQL, Spring Boot a fundo, GCP, Datadog/observabilidade, Kubernetes (k3d) e CI/CD. O que falta, ligando cada tema a algo deste projeto:
 
 1. ~~**SQL complexo**~~ e ~~**Spring Boot a fundo**~~: feitos (ver item 4 acima).
-2. ~~**GCP**~~ e ~~**Datadog**~~: feitos e registrados em `docs/ENTREVISTA.md`.
+2. ~~**GCP**~~ e ~~**Datadog**~~: feitos e registrados em `docs/ESTUDOS.md`.
 3. ~~**Kubernetes**~~: feito em 07/12 no k3d (Deployment, Service, probes, HPA, ConfigMap/Secret, shutdown gracioso). Receita em `docs/COMANDOS.md`.
 4. ~~**CI/CD**~~: feito em 07/12 — Jenkins pipeline executado no k3d, Bitbucket Pipelines comparado em YAML, Spinnaker conceitual.
 
-Agora só falta o item 5: **simulado de entrevista** e consolidar o playbook em `docs/ENTREVISTA.md`.
-
-Depois: item 5 — simulado + playbook final.
+Agora só falta o item 5: consolidar o playbook em `docs/ESTUDOS.md`.
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 

@@ -98,13 +98,44 @@ subir() {
   fi
 
   passo 2/5 "Aplicacao Spring Boot (modo $modo)"
-  local jar
+  local jar imagem
   if [ "$modo" = cluster ]; then
     if rodando "$RUN/app.pid"; then parar_pid app; fi
     kubectl config use-context k3d-webhooks >/dev/null
     kubectl scale deployment/webhook-receiver --replicas=1 >/dev/null
     if ! kubectl rollout status deployment/webhook-receiver --timeout=120s; then
-      falha "rollout no k3d"; return 1
+      aviso "rollout falhou; diagnosticando..."
+      local no_pronto
+      no_pronto="$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
+      if [ "$no_pronto" != "True" ]; then
+        falha "no do k3d NotReady. Receita (ver HANDOFF.md):"
+        echo "    1) confira o relogio: date -u && timedatectl"
+        echo "    2) se o log do no falar 'certificate ... not yet valid':"
+        echo "       docker exec k3d-webhooks-server-0 rm -f /var/lib/rancher/k3s/agent/client-kubelet.crt /var/lib/rancher/k3s/agent/serving-kubelet.crt"
+        echo "    3) docker restart k3d-webhooks-server-0"
+        return 1
+      fi
+      imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"
+      local espera
+      espera="$(kubectl get pods -l app=webhook-receiver -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting.reason}' 2>/dev/null)"
+      if echo "$espera" | grep -qE 'ErrImagePull|ImagePullBackOff'; then
+        if docker image inspect "$imagem" >/dev/null 2>&1; then
+          aviso "imagem $imagem sumiu do no (reboot): reimportando..."
+          k3d image import "$imagem" -c webhooks
+          kubectl delete pod -l app=webhook-receiver
+          if ! kubectl rollout status deployment/webhook-receiver --timeout=120s; then
+            falha "rollout continua falhando"; return 1
+          fi
+        else
+          falha "imagem $imagem nao existe no host: docker build -t $imagem ."
+          return 1
+        fi
+      else
+        falha "pod nao ficou pronto (motivo: ${espera:-desconhecido})"
+        kubectl get pods -l app=webhook-receiver
+        kubectl describe pod -l app=webhook-receiver | tail -20
+        return 1
+      fi
     fi
     ok "pod pronto no k3d"
     if ! rodando "$RUN/port-forward.pid"; then

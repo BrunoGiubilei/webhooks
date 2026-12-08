@@ -7,7 +7,7 @@
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 51 no total (controller, contexto, `ServicoRecebimento`, processador, estoque com Postgres, métricas, API do console e transações). `ExemploTransacaoTest` e `ProcessadorEstoqueTest` precisam do Postgres no ar.
+4. Testes: 58 no total (controller, contexto, `ServicoRecebimento`, processador, estoque e usuários com Postgres, métricas, API do console e transações). `ExemploTransacaoTest`, `ProcessadorEstoqueTest` e `UsuarioRepositorioTest` precisam do Postgres no ar.
 5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
@@ -32,6 +32,7 @@
 | `SELECT ... FOR UPDATE` no saldo | A ordem do Kafka é por chave; dois eventos do mesmo produto podem vir de partições diferentes. O lock na linha de `estoque` serializa, e saldo + ledger mudam na mesma transação. |
 | Ledger imutável + saldo materializado | O saldo é cache para leitura rápida; cada linha do ledger explica a mudança (saldo anterior -> novo) e permite reconciliar com `SUM`. |
 | `PayloadInvalidoException` não-retentável | O mesmo body falha de novo: retry só atrasa a DLT. O evento fica auditável e volta pelo reprocessamento depois de corrigir o cadastro (produto cadastrado -> reprocessar deu status 3). |
+| Usuários no banco com BCrypt | Hash de mão única (salt + custo): vazamento do banco não expõe a senha. Seed só com a tabela vazia, senha de env e hash em runtime. Contraste: segredo HMAC é reversível (a app precisa do original); senha nunca. |
 | Tópico `webhooks` com 3 partições | Escala horizontal: até 3 consumidores do mesmo grupo dividem as partições. Chaves diferentes processam em paralelo. |
 | Consumer group `processador-webhooks` | Consumidores do mesmo grupo dividem a carga; grupos diferentes leem o mesmo fluxo (ex.: um grupo de auditoria). Não é "um consumidor por chave". |
 | Offset só confirma após o listener terminar | Garante at-least-once: se o processo morre, a mensagem volta. Preço: pode duplicar -> consumidor idempotente. |
@@ -133,7 +134,7 @@ cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo
 docker compose up -d && docker compose ps  # kafka e postgres no ar
 kubectl get pods -l app=webhook-receiver    # app no cluster k3d (se estiver usando)
-./mvnw test                                # 15 testes: controller, contexto, processador, metricas e transacoes
+./mvnw test                                # 58 testes; estoque/usuarios/transacoes precisam do Postgres no ar
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
 ./.venv/bin/streamlit run scripts/plataforma/app.py   # console da plataforma (fase 1)
 ```
@@ -144,7 +145,7 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 
 - **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
 - **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as paginas com AppTest.
-- **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por cliente (`cliente`, `SegredoService`, mascarado na API). `webhook.exigir-cliente=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global.
+- **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por cliente (`cliente`, `SegredoService`, mascarado na API). `webhook.exigir-cliente=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global. **08/12:** usuários saíram do yml para a tabela `usuario` com BCrypt (fase 6 do plano ERP).
 - **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` devolve `clientes`) e o **catálogo de eventos ativos** (travado, sem digitar tipo novo; inativado desaparece). Sem a API, cai em campos livres (evento no padrão VENDAS).
 - Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente". `scripts/plataforma.sh {subir|parar|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 
@@ -154,9 +155,12 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Fase 2 (08/12): feita** — Flyway com `spring-boot-starter-flyway` + `flyway-database-postgresql`; `V1` documenta o schema antigo e `V2` cria o modelo ERP com backfill e seeds; `db/init` removido do repo e do `docker-compose.yml`. Banco de dev migrado com baseline 1 + V2 (2 clientes preservados, 5628 webhooks intactos). Próxima: fase 3 (catálogos e administração).
 - **Fase 3 (08/12): feita** — API `/api/cadastros/{empresas,erps,eventos,depositos}` (leitura autenticada, escrita ADMIN) e página "Cadastros" no console; criar empresa cria o depósito `01 - Principal` na mesma transação; "Gerar eventos" trava o evento no catálogo ativo; Clientes usa seletores de empresa/ERP e o segredo pode ser gerado pela API (mostrado uma vez).
 - **Fase 4 (08/12): feita** — producer publica `ProducerRecord` com headers `empresa`/`erp`/`evento` (chave continua `empresa_erp_evento` para a partição); `IdentificacaoEvento` lê os headers com fallback para `split("_", 3)` (backlog antigo); `ProcessadorWebhook` e `RegistradorFalha` recebem os três valores prontos; a DLT ao reprocessar preserva os headers originais (sem os `kafka_dlt-*`).
-- **Fase 5 (08/12): feita** — `ProcessadorEvento` + `DespachanteEventos` + `ProcessadorEstoque` (valida payload, resolve produto/depósito da empresa, `INSERT ... ON CONFLICT` no estoque, `SELECT ... FOR UPDATE`, ledger, saldo e flag de negativo); `PayloadInvalidoException` é não-retentável (DLT direto, `tentativas = 1`); API de produtos e consulta de estoque; telas Produtos (ADMIN) e Estoque; body ESTOQUE no Gerar eventos. Próxima: fase 6 (usuários no banco). Próxima: fase 5 (estoque ponta a ponta).
+- **Fase 5 (08/12): feita** — `ProcessadorEvento` + `DespachanteEventos` + `ProcessadorEstoque` (valida payload, resolve produto/depósito da empresa, `INSERT ... ON CONFLICT` no estoque, `SELECT ... FOR UPDATE`, ledger, saldo e flag de negativo); `PayloadInvalidoException` é não-retentável (DLT direto, `tentativas = 1`); API de produtos e consulta de estoque; telas Produtos (ADMIN) e Estoque; body ESTOQUE no Gerar eventos.
+- **Fase 6 (08/12): feita** — `UsuarioRepositorio` + `UsuarioServico` + `UsuarioDetalhesService` (login lê `usuario` do banco), seed de admin/operador só com a tabela vazia (senhas de env, hash BCrypt em runtime), API `/api/usuarios` (ADMIN) e página Usuários; `ConsoleProperties` e `console.usuarios` removidos do yml. Próxima: fase 7 (mais eventos de negócio).
 
 ## Armadilhas já encontradas
+
+- **Teste com mock não pega erro de SQL**: `buscarPorNome` mapeava `senha_hash` de uma consulta que não selecionava a coluna - compilava e os testes unitários passavam, mas o login dava 401 sempre. Só apareceu no teste de integração (`UsuarioRepositorioTest`) contra o Postgres. Regra: SQL novo pede teste com banco de verdade.
 
 - **Criar a linha antes do lock**: `SELECT ... FOR UPDATE` só trava linha existente. O primeiro movimento precisa do `INSERT INTO estoque ... ON CONFLICT DO NOTHING` antes do `SELECT`; travar primeiro não acharia nada para travar.
 - **AJUSTE para o mesmo saldo não gera movimentação**: o `CHECK` exige `quantidade > 0` e `abs(saldo_novo - saldo_anterior)` seria 0. O handler trata como no-op (webhook responde com delta 0, sem linha no ledger).

@@ -27,14 +27,11 @@ webhook:
     intervalo-ms: 1000
     max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execucoes
 console:
-  # Defaults de ESTUDO. Em producao: senha forte por env/cofre e HTTPS.
-  usuarios:
-    - nome: admin
-      senha: ${CONSOLE_ADMIN_SENHA:admin123}
-      perfis: [ADMIN, OPERADOR]
-    - nome: operador
-      senha: ${CONSOLE_OPERADOR_SENHA:operador123}
-      perfis: [OPERADOR]
+  # Senhas só para o seed inicial (tabela usuario vazia). Depois disso o banco
+  # manda, com hash BCrypt; o yml não guarda usuários cadastrados.
+  seed:
+    admin-senha: ${CONSOLE_ADMIN_SENHA:admin123}
+    operador-senha: ${CONSOLE_OPERADOR_SENHA:operador123}
 management:
   endpoint:
     health:

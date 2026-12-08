@@ -46,6 +46,8 @@ webhooks/
     │   ├── KafkaConfig.java          (tópicos "webhooks"/"webhooks-dlt", 3 partições; DefaultErrorHandler)
     │   ├── WebhookController.java    (POST /webhooks; HMAC delegado ao ServicoRecebimento)
     │   ├── ServicoRecebimento.java   (resolve segredo, confere/gera HMAC, publica no Kafka)
+    │   ├── UsuarioDetalhesService.java (login do console lendo usuario do banco)
+    │   ├── UsuarioSeeder.java        (admin/operador iniciais se a tabela estiver vazia)
     │   ├── IdentificacaoEvento.java  (empresa/erp/evento dos headers, fallback para a chave)
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)

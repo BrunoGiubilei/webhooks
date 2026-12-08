@@ -287,7 +287,7 @@ docker compose exec -T postgres pg_dump -U webhooks webhooks > /tmp/opencode/bac
 ./.venv/bin/python scripts/plataforma/teste_smoke.py
 ```
 
-Usuarios de estudo (env sobrescreve): `admin`/`admin123` (ADMIN, OPERADOR) e `operador`/`operador123` (OPERADOR). HTTP Basic sem TLS so serve para estudo local; em producao o console fica atras de HTTPS.
+Usuarios de estudo (seed so com a tabela `usuario` vazia; env sobrescreve): `admin`/`admin123` (ADMIN, OPERADOR) e `operador`/`operador123` (OPERADOR). Depois do seed, gerencie em Usuários no console (hash BCrypt no banco). HTTP Basic sem TLS so serve para estudo local; em producao o console fica atras de HTTPS.
 
 ```bash
 # API do console (todos os /api/** pedem credencial)
@@ -339,9 +339,18 @@ curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/
   -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\",\"deposito\":\"01\",\"tipo\":\"ENTRADA\",\"quantidade\":12}"}'
 curl -s $AUTH localhost:8080/api/estoque
 curl -s $AUTH 'localhost:8080/api/estoque/movimentacoes?limite=5'
+
+# usuarios do console (ADMIN): senha em texto vira BCrypt no servidor
+curl -s $AUTH localhost:8080/api/usuarios
+curl -s $AUTH -X POST localhost:8080/api/usuarios -H 'Content-Type: application/json' \
+  -d '{"nome":"joao","senha":"senha-do-joao","perfis":["OPERADOR"],"ativo":true}'
+curl -s $AUTH -X PUT localhost:8080/api/usuarios/3 -H 'Content-Type: application/json' \
+  -d '{"ativo":false}'                                  # desativado nao autentica mais
+curl -s $AUTH -X PUT localhost:8080/api/usuarios/3 -H 'Content-Type: application/json' \
+  -d '{"senha":"senha-nova","perfis":["ADMIN","OPERADOR"]}'
 ```
 
-- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Estoque, Cadastros (ADMIN), Produtos (ADMIN), Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Estoque, Cadastros (ADMIN), Produtos (ADMIN), Clientes (ADMIN), Usuários (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
 - Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
 - `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo do cliente, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.

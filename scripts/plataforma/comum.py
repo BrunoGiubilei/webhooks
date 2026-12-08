@@ -2,7 +2,7 @@
 
 O console nao fala com o Postgres nem conhece o segredo HMAC: tudo passa pela
 API Spring Boot (/api/eventos, /api/dlt, /api/simulacao, /api/webhooks). Quem
-assina um webhook e o servidor, com o segredo do cliente.
+assina um webhook e o servidor, com o segredo da integracao.
 """
 
 import base64
@@ -110,7 +110,7 @@ def api(metodo: str, caminho: str, parametros=None, corpo=None):
 def enviar_webhook(empresa: str, erp: str, evento: str, body: bytes):
     """Pede a API (autenticada) para assinar e publicar o webhook.
 
-    O console nao conhece o segredo HMAC do cliente: quem assina e o servidor,
+    O console nao conhece o segredo HMAC da integracao: quem assina e o servidor,
     com o segredo que so ele tem. Devolve (status HTTP, corpo em texto).
     """
     codigo, resposta = api("POST", "/webhooks", corpo={

@@ -45,8 +45,8 @@ class KafkaConfig {
         ConsumerRecordRecoverer registraEApublica = (registro, ex) -> {
             publicadorDlt.accept(registro, ex);
             // Nao-retentavel falhou so 1 vez; o resto gastou retry + a inicial.
-            boolean naoRetentavel = ex instanceof PayloadInvalidoException
-                    || ex.getCause() instanceof PayloadInvalidoException;
+            boolean naoRetentavel = naoRetentavel(ex)
+                    || naoRetentavel(ex.getCause());
             int execucoes = naoRetentavel ? 1 : (int) tentativas + 1;
             registrador.registrar(registro, execucoes, ex);
             // registrar() é REQUIRES_NEW: ao retornar, a transação já comitou.
@@ -56,13 +56,19 @@ class KafkaConfig {
         var handler = new DefaultErrorHandler(registraEApublica, new FixedBackOff(intervalo, tentativas));
         // Default é false: sem isto o offset não é confirmado e o evento voltaria para sempre.
         handler.setCommitRecovered(true);
-        // Payload invalido nao melhora com retry: vai direto para a DLT (1 tentativa).
-        handler.addNotRetryableExceptions(PayloadInvalidoException.class);
+        // Payload invalido / cliente desconhecido nao melhoram com retry: DLT direto.
+        handler.addNotRetryableExceptions(
+                PayloadInvalidoException.class, ClienteDesconhecidoException.class);
         handler.setRetryListeners((registro, ex, n) -> {
             Throwable causa = ex.getCause() != null ? ex.getCause() : ex;
             System.out.printf("tentativa %d falhou: chave=%s partição=%d offset=%d erro=%s%n",
                     n, registro.key(), registro.partition(), registro.offset(), causa.getMessage());
         });
         return handler;
+    }
+
+    private static boolean naoRetentavel(Throwable erro) {
+        return erro instanceof PayloadInvalidoException
+                || erro instanceof ClienteDesconhecidoException;
     }
 }

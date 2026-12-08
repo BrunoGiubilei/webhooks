@@ -1,7 +1,9 @@
-"""Cadastro de clientes e rotacao do segredo HMAC (perfil ADMIN).
+"""Cadastro de integracoes e rotacao do segredo HMAC (perfil ADMIN).
 
-Empresa e ERP vem dos cadastros (FK da V2). O segredo e gerado pela API quando
-o campo vai vazio e aparece UMA vez na resposta: depois so a versao mascarada.
+Uma integracao e o par empresa/ERP que se conecta a plataforma, com o proprio
+segredo. Empresa e ERP vem dos cadastros (FK da V2). O segredo e gerado pela API
+quando o campo vai vazio e aparece UMA vez na resposta: depois so a versao
+mascarada.
 """
 
 import secrets
@@ -13,7 +15,7 @@ from plataforma import comum
 
 @st.cache_data(ttl=10, show_spinner=False)
 def listar():
-    return comum.api("GET", "/clientes")
+    return comum.api("GET", "/integracoes")
 
 
 @st.cache_data(ttl=10, show_spinner=False)
@@ -23,37 +25,37 @@ def cadastros(recurso: str):
 
 
 def render():
-    st.title("Clientes")
+    st.title("Integrações")
     st.caption(
         "Cada par empresa/ERP pode ter o proprio segredo HMAC. O valor aparece "
-        "mascarado; ao cadastrar, ele e mostrado uma unica vez. Sem cliente "
-        "cadastrado, vale o segredo global (`webhook.segredo`)."
+        "mascarado; ao cadastrar, ele e mostrado uma unica vez. Sem integracao "
+        "cadastrada, vale o segredo global (`webhook.segredo`)."
     )
 
     if "ADMIN" not in st.session_state.get("perfis", []):
-        st.warning("Somente o perfil ADMIN gerencia clientes.")
+        st.warning("Somente o perfil ADMIN gerencia integracoes.")
         return
 
     if st.button("Atualizar lista"):
         st.cache_data.clear()
 
-    codigo, clientes = listar()
+    codigo, integracoes = listar()
     if codigo != 200:
-        st.error(f"Falha ao listar clientes: HTTP {codigo} - {clientes}")
+        st.error(f"Falha ao listar integracoes: HTTP {codigo} - {integracoes}")
         return
 
-    if clientes:
-        st.dataframe(clientes, hide_index=True, width="stretch")
+    if integracoes:
+        st.dataframe(integracoes, hide_index=True, width="stretch")
     else:
-        st.info("Nenhum cliente cadastrado: todos os webhooks usam o segredo global.")
+        st.info("Nenhuma integracao cadastrada: todos os webhooks usam o segredo global.")
 
-    st.subheader("Novo cliente")
+    st.subheader("Nova integracao")
     empresas = [empresa["nome"] for empresa in cadastros("empresas")]
     erps = [erp["codigo"] for erp in cadastros("erps")]
     if not empresas or not erps:
         st.warning("Cadastre ao menos uma empresa e um ERP na pagina Cadastros.")
     else:
-        with st.form("novo-cliente"):
+        with st.form("nova-integracao"):
             c1, c2 = st.columns(2)
             empresa = c1.selectbox("Empresa", empresas)
             erp = c2.selectbox("ERP", erps)
@@ -65,7 +67,7 @@ def render():
         if criar:
             codigo, resposta = comum.api(
                 "POST",
-                "/clientes",
+                "/integracoes",
                 corpo={
                     "empresa": empresa,
                     "erp": erp,
@@ -74,27 +76,29 @@ def render():
                 },
             )
             if codigo == 201:
-                cliente = resposta["cliente"]
-                st.success(f"cliente {cliente['empresa']}/{cliente['erp']} cadastrado")
+                integracao = resposta["integracao"]
+                st.success(
+                    f"integracao {integracao['empresa']}/{integracao['erp']} cadastrada"
+                )
                 st.warning("Guarde o segredo agora: ele nao aparece de novo.")
                 st.code(resposta["segredo"], language=None)
                 st.cache_data.clear()
             else:
                 st.error(f"Falha ao cadastrar: HTTP {codigo} - {resposta}")
 
-    if not clientes:
+    if not integracoes:
         return
 
     st.subheader("Rotacionar segredo / ativar")
     por_rotulo = {
-        f"#{cliente['id']} {cliente['empresa']}/{cliente['erp']}": cliente
-        for cliente in clientes
+        f"#{integracao['id']} {integracao['empresa']}/{integracao['erp']}": integracao
+        for integracao in integracoes
     }
-    escolhido = st.selectbox("Cliente", list(por_rotulo))
-    cliente = por_rotulo[escolhido]
+    escolhido = st.selectbox("Integracao", list(por_rotulo))
+    integracao = por_rotulo[escolhido]
 
     c1, c2 = st.columns([3, 1])
-    ativo_novo = c2.checkbox("Ativo", value=cliente["ativo"], key=f"ativo-{cliente['id']}")
+    ativo_novo = c2.checkbox("Ativo", value=integracao["ativo"], key=f"ativo-{integracao['id']}")
     rotacionar = st.checkbox("Rotacionar segredo agora")
     novo_segredo = ""
     if rotacionar:
@@ -112,9 +116,9 @@ def render():
                 st.error("Preencha o novo segredo (ou desmarque a rotacao).")
                 return
             corpo["segredo"] = novo_segredo
-        codigo, resposta = comum.api("PUT", f"/clientes/{cliente['id']}", corpo=corpo)
+        codigo, resposta = comum.api("PUT", f"/integracoes/{integracao['id']}", corpo=corpo)
         if codigo == 200:
-            st.success(f"cliente atualizado (segredo {resposta['segredoMascarado']})")
+            st.success(f"integracao atualizada (segredo {resposta['segredoMascarado']})")
             st.session_state.pop("novo-segredo", None)
             st.cache_data.clear()
         else:

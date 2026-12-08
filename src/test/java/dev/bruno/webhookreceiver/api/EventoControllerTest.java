@@ -66,7 +66,7 @@ class EventoControllerTest {
     void opcoesDelegamParaORepositorio() {
         var esperado = new OpcoesEventos(
                 List.of("QueijosFrescoLTDA"), List.of("QFERP"), List.of("VENDAS"),
-                List.of(new OpcaoCliente("QueijosFrescoLTDA", "QFERP")));
+                List.of(new OpcaoIntegracao("QueijosFrescoLTDA", "QFERP")));
         when(repositorio.opcoes()).thenReturn(esperado);
 
         assertThat(controller.opcoes()).isEqualTo(esperado);

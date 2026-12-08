@@ -12,31 +12,31 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Cadastro de clientes (empresa/ERP) e rotacao do segredo HMAC. So ADMIN. */
+/** Cadastro de integracoes (empresa/ERP) e rotacao do segredo HMAC. So ADMIN. */
 @RestController
-@RequestMapping("/api/clientes")
-public class ClienteController {
+@RequestMapping("/api/integracoes")
+public class IntegracaoController {
 
-    private final ClienteRepositorio repositorio;
+    private final IntegracaoRepositorio repositorio;
 
-    public ClienteController(ClienteRepositorio repositorio) {
+    public IntegracaoController(IntegracaoRepositorio repositorio) {
         this.repositorio = repositorio;
     }
 
     @GetMapping
-    public List<ClienteResumo> listar() {
+    public List<IntegracaoResumo> listar() {
         return repositorio.listar();
     }
 
     @PostMapping
-    public ResponseEntity<ClienteCriado> criar(@Valid @RequestBody PedidoCliente pedido) {
+    public ResponseEntity<IntegracaoCriada> criar(@Valid @RequestBody PedidoIntegracao pedido) {
         return ResponseEntity.status(HttpStatus.CREATED).body(repositorio.criar(pedido));
     }
 
     @PutMapping("/{id}")
-    public ClienteResumo atualizar(
+    public IntegracaoResumo atualizar(
             @PathVariable long id,
-            @Valid @RequestBody AtualizacaoCliente atualizacao) {
+            @Valid @RequestBody AtualizacaoIntegracao atualizacao) {
         return repositorio.atualizar(id, atualizacao);
     }
 }

@@ -259,22 +259,22 @@ curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 # Dia a dia do deploy pela UI (http://localhost:8090), antes de apertar Build:
 # 1. git status limpo: o job builda o HEAD do repo, nao a pasta de trabalho
 # 2. docker compose up -d          (Kafka + Postgres: os testes de integracao precisam)
-# 3. k3d cluster list             (no Ready; ./scripts/plataforma.sh subir repara apos reboot)
+# 3. k3d cluster list             (no Ready; ./scripts/plataforma.sh start repara apos reboot)
 # 4. docker start jenkins         (se o container estiver parado)
 # 5. pare a app local            (Hikari 10 + pod 10 + testes 10 estoura max_connections=30)
 # 6. kubectl scale deployment/webhook-receiver --replicas=1
-#    (o `plataforma.sh parar` deixa em 0; com 0 o smoke test via port-forward falha)
+#    (o `plataforma.sh stop` deixa em 0; com 0 o smoke test via port-forward falha)
 # 7. job webhook-receiver -> Build with Parameters -> DEPLOY marcado -> Build
 #    DEPLOY desmarcado = so testes/pacote/imagem, sem publicar no cluster
 ```
 
-## Plataforma do cliente (fase 3)
+## Plataforma de integração (fase 3)
 ```bash
 # um comando para o ambiente inteiro (infra + app + console), com passo a passo e links
-./scripts/plataforma.sh subir            # app no k3d (ou local se nao houver cluster)
-./scripts/plataforma.sh subir --local    # forca o Spring Boot local (perfil local)
+./scripts/plataforma.sh start            # app no k3d (ou local se nao houver cluster)
+./scripts/plataforma.sh start --local    # forca o Spring Boot local (perfil local)
 ./scripts/plataforma.sh status           # o que esta no ar + links
-./scripts/plataforma.sh parar            # derruba console, app e containers (volumes ficam)
+./scripts/plataforma.sh stop             # derruba console, app e containers (volumes ficam)
 
 # uma vez: dependencias Python (o console usa a API, sem driver do Postgres)
 python3 -m venv .venv
@@ -315,17 +315,17 @@ curl -s $AUTH -X POST localhost:8080/api/simulacao -H 'Content-Type: application
 curl -s $AUTH localhost:8080/api/simulacao
 curl -s $AUTH -X DELETE localhost:8080/api/simulacao
 
-# envio de webhook pelo console: a API assina com o segredo do cliente
+# envio de webhook pelo console: a API assina com o segredo da integração
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
   -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\"}"}'
 
-# clientes e segredo por cliente (ADMIN)
-curl -s $AUTH localhost:8080/api/clientes
-curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
+# integrações e segredo por integração (ADMIN)
+curl -s $AUTH localhost:8080/api/integracoes
+curl -s $AUTH -X POST localhost:8080/api/integracoes -H 'Content-Type: application/json' \
   -d '{"empresa":"empresaA","erp":"PROTHEUS","ativo":true}'      # sem segredo: a API gera e mostra uma vez
-curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
-  -d '{"empresa":"empresaA","erp":"PROTHEUS","segredo":"segredo-do-cliente-A","ativo":true}'
-curl -s $AUTH -X PUT localhost:8080/api/clientes/1 -H 'Content-Type: application/json' \
+curl -s $AUTH -X POST localhost:8080/api/integracoes -H 'Content-Type: application/json' \
+  -d '{"empresa":"empresaA","erp":"PROTHEUS","segredo":"segredo-da-integracao-A","ativo":true}'
+curl -s $AUTH -X PUT localhost:8080/api/integracoes/1 -H 'Content-Type: application/json' \
   -d '{"segredo":"segredo-rotacionado","ativo":true}'
 
 # cadastros do modelo ERP (leitura autenticada; POST/PUT so ADMIN)
@@ -357,11 +357,21 @@ curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
   -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"NOTA_FISCAL","body":"{\"numero\":\"NF-1\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":10}]}"}'
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-1\",\"cliente\":\"Fulano\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":2}]}"}'
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-1\",\"cliente\":\"Fulano\",\"clienteDocumento\":\"529.982.247-25\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":2}]}"}'
 # reenviar o mesmo numero de pedido: vira status 5 (duplicado de negocio), sem baixar de novo
+# VENDAS sem clienteDocumento: 422 na borda do console; no modo estrito a DLT recebe o evento
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-2\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":1}]}"}'
 
-docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, empresa_id, numero, status FROM pedido ORDER BY id DESC LIMIT 3'
-docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT * FROM item_pedido ORDER BY id DESC LIMIT 3'
+docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, empresa_id, numero, cliente, cliente_id FROM pedido ORDER BY id DESC LIMIT 3'
+docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, nome, documento, status FROM cliente_final ORDER BY id DESC LIMIT 5'
+
+# clientes finais pelo console (ADMIN escreve; todos autenticados leem)
+curl -s $AUTH localhost:8080/api/clientes-finais
+curl -s $AUTH -X POST localhost:8080/api/clientes-finais -H 'Content-Type: application/json' \
+  -d '{"empresaId":1,"documento":"529.982.247-25","nome":"Fulano","status":"PROVISORIO"}'
+curl -s $AUTH -X PUT localhost:8080/api/clientes-finais/1 -H 'Content-Type: application/json' \
+  -d '{"nome":"Fulano Oficial","status":"ATIVO"}'
 
 # usuarios do console (ADMIN): senha em texto vira BCrypt no servidor
 curl -s $AUTH localhost:8080/api/usuarios
@@ -373,11 +383,11 @@ curl -s $AUTH -X PUT localhost:8080/api/usuarios/3 -H 'Content-Type: application
   -d '{"senha":"senha-nova","perfis":["ADMIN","OPERADOR"]}'
 ```
 
-- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Estoque, Cadastros (ADMIN), Produtos (ADMIN), Clientes (ADMIN), Usuários (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
-- Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
-- `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo do cliente, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
+- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Estoque, Cadastros (ADMIN), Produtos (ADMIN), Integrações (ADMIN), Usuários (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- Segredo da entrada: integração ativa por `(empresa, ERP)` tem precedência; sem integração, vale `webhook.segredo` enquanto `webhook.exigir-integracao=false` (`WEBHOOK_EXIGIR_INTEGRACAO=true` faz desconhecido virar 401).
+- `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo da integração, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.
-- O envio de um webhook único também passa pela API (`POST /api/webhooks`): o console nunca vê o segredo HMAC do cliente; quem assina é o servidor. O `POST /webhooks` continua aberto para ERPs externos, autenticados por HMAC.
+- O envio de um webhook único também passa pela API (`POST /api/webhooks`): o console nunca vê o segredo HMAC da integração; quem assina é o servidor. O `POST /webhooks` continua aberto para ERPs externos, autenticados por HMAC.
 - Conexao: `WEBHOOK_API_URL` (padrão `http://localhost:8080/api`), `WEBHOOK_URL`, `CONSOLE_USUARIO`/`CONSOLE_SENHA` (só para terminal/smoke test).
 
 ## Git

@@ -32,12 +32,14 @@ public class SegurancaConfig {
                 .sessionManagement(sessao ->
                         sessao.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(autoriza -> autoriza
-                        .requestMatchers("/api/clientes/**").hasRole("ADMIN")
+                        .requestMatchers("/api/integracoes/**").hasRole("ADMIN")
                         .requestMatchers("/api/usuarios/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/cadastros/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/cadastros/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/produtos/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/produtos/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/clientes-finais/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/clientes-finais/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/dlt/*/reprocessar").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())

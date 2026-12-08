@@ -114,14 +114,14 @@ public class EventoRepositorio {
                 jdbc.query(
                         """
                         SELECT e.nome AS empresa, r.codigo AS erp
-                        FROM cliente c
-                        JOIN empresa e ON e.id = c.empresa_id
-                        JOIN erp r ON r.id = c.erp_id
-                        WHERE c.ativo
+                        FROM integracao i
+                        JOIN empresa e ON e.id = i.empresa_id
+                        JOIN erp r ON r.id = i.erp_id
+                        WHERE i.ativo
                         ORDER BY e.nome, r.codigo
                         """,
                         Map.of(),
-                        (rs, n) -> new OpcaoCliente(rs.getString("empresa"), rs.getString("erp"))));
+                        (rs, n) -> new OpcaoIntegracao(rs.getString("empresa"), rs.getString("erp"))));
     }
 
     private List<String> distintos(String sql) {

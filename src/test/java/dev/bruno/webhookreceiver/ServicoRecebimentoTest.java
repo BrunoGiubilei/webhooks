@@ -86,7 +86,7 @@ class ServicoRecebimentoTest {
     }
 
     @Test
-    void envioPelaApi_assinaComOSegredoDoClienteSemExigirAssinaturaExterna() {
+    void envioPelaApi_assinaComOSegredoDaIntegracaoSemExigirAssinaturaExterna() {
         when(segredos.buscar("QueijosFrescoLTDA", "QFERP")).thenReturn(Optional.of(SEGREDO));
 
         var resultado = servico.enviar("QueijosFrescoLTDA", "QFERP", "ESTOQUE", BODY);
@@ -100,7 +100,7 @@ class ServicoRecebimentoTest {
     }
 
     @Test
-    void envioPelaApi_semClienteEmModoEstrito_naoPublica() {
+    void envioPelaApi_semIntegracaoEmModoEstrito_naoPublica() {
         when(segredos.buscar("empresaB", "BLING")).thenReturn(Optional.empty());
 
         var resultado = servico.enviar("empresaB", "BLING", "VENDAS", BODY);

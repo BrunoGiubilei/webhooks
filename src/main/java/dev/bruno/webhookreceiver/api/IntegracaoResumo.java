@@ -2,8 +2,8 @@ package dev.bruno.webhookreceiver.api;
 
 import java.time.OffsetDateTime;
 
-/** Cliente do console. O segredo nunca sai inteiro: so a versao mascarada. */
-public record ClienteResumo(
+/** Integracao do console. O segredo nunca sai inteiro: so a versao mascarada. */
+public record IntegracaoResumo(
         long id,
         String empresa,
         String erp,

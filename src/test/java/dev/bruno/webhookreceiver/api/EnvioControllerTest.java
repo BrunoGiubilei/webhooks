@@ -22,11 +22,14 @@ class EnvioControllerTest {
     @Mock
     private ServicoRecebimento recebimento;
 
+    @Mock
+    private ValidadorVenda validador;
+
     private EnvioController controller;
 
     @BeforeEach
     void preparar() {
-        controller = new EnvioController(recebimento);
+        controller = new EnvioController(recebimento, validador);
     }
 
     @Test
@@ -40,7 +43,7 @@ class EnvioControllerTest {
     }
 
     @Test
-    void clienteDesconhecido_retorna404() {
+    void integracaoDesconhecida_retorna404() {
         when(recebimento.enviar("QueijosFrescoLTDA", "QFERP", "ESTOQUE", "{\"sku\":\"QM-500\"}"))
                 .thenReturn(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
 

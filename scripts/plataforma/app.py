@@ -1,10 +1,10 @@
-"""Entrada da plataforma do cliente (fase 3).
+"""Entrada da plataforma de integracao (fase 3).
 
 Uso:
     ./.venv/bin/streamlit run scripts/plataforma/app.py
 
 Login por HTTP Basic contra a API do console; a navegacao depende do perfil
-(ADMIN ve a pagina de Clientes). A pagina de metricas reaproveita
+(ADMIN ve a pagina de Integracoes). A pagina de metricas reaproveita
 scripts/painel.py literalmente (mesmo arquivo, sem refatorar).
 """
 
@@ -21,19 +21,20 @@ if str(SCRIPTS) not in sys.path:
 
 from plataforma import comum  # noqa: E402
 from plataforma.paginas import (  # noqa: E402
-    cadastros, clientes, dados, dlt, estoque, eventos, inicio, produtos, usuarios,
+    cadastros, clientes_finais, dados, dlt, estoque, eventos, inicio, integracoes, produtos,
+    usuarios,
 )
 
 RAIZ = SCRIPTS.parent
 
 st.set_page_config(
-    page_title="Plataforma do cliente",
+    page_title="Plataforma de integração",
     page_icon="🧭",
     layout="wide",
 )
 
 if not st.session_state.get("autenticado"):
-    st.title("Plataforma do cliente")
+    st.title("Plataforma de integração")
     st.caption("Console de operacao do receptor de webhooks.")
     with st.form("login"):
         usuario = st.text_input("Usuario")
@@ -72,7 +73,8 @@ if "ADMIN" in perfis:
     secoes["Administração"] = [
         st.Page(cadastros.render, title="Cadastros", icon="🗂️", url_path="cadastros"),
         st.Page(produtos.render, title="Produtos", icon="🏷️", url_path="produtos"),
-        st.Page(clientes.render, title="Clientes", icon="🔑", url_path="clientes"),
+        st.Page(clientes_finais.render, title="Clientes finais", icon="🧾", url_path="clientes-finais"),
+        st.Page(integracoes.render, title="Integrações", icon="🔑", url_path="integracoes"),
         st.Page(usuarios.render, title="Usuários", icon="👥", url_path="usuarios"),
     ]
 

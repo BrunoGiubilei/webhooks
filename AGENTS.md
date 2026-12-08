@@ -61,7 +61,7 @@ webhooks/
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)
     │   ├── MetricasWebhook.java      (counter webhook.eventos{resultado})
     │   ├── AssinaturaHmac.java       (HMAC compartilhado com o console)
-    │   └── api/                     (API do console: eventos, DLT, simulacao, envio, clientes e cadastros)
+    │   └── api/                     (API do console: eventos, DLT, simulacao, envio, integracoes, clientes finais e cadastros)
     ├── main/resources/application.yml
     ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
     ├── main/resources/db/migration/  (Flyway: V1 = schema que existia antes, V2 = modelo ERP vivo)
@@ -70,7 +70,7 @@ webhooks/
     └── scripts/simular-carga.py, scripts/painel.py, scripts/plataforma/ (venv em .venv, Streamlit + API)
 ```
 
-O schema é versionado pelo Flyway em `src/main/resources/db/migration/`: `V1__schema_inicial.sql` documenta o passado (`webhook` + `cliente`) e `V2__modelo_erp.sql` cria o modelo vivo (empresa, erp, evento, usuario, deposito, produto, estoque, movimentacao) com backfill e seeds. O `docker-compose.yml` não monta mais `db/init`.
+O schema é versionado pelo Flyway em `src/main/resources/db/migration/`: `V1__schema_inicial.sql` documenta o passado (`webhook` + `cliente`) e `V2__modelo_erp.sql` cria o modelo vivo (empresa, erp, evento, usuario, deposito, produto, estoque, movimentacao) com backfill e seeds. `V3__pedido_venda.sql` adiciona pedido/itens, `V4__integracao.sql` renomeia a antiga tabela `cliente` para `integracao` (credencial da integração empresa/ERP com segredo HMAC, não o cliente final do pedido) e `V5__cliente_final.sql` cria o cadastro de cliente final por empresa com `pedido.cliente_id` (o texto `pedido.cliente` continua como snapshot). O `docker-compose.yml` não monta mais `db/init`.
 
 ## Convenções
 

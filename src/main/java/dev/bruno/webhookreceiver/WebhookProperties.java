@@ -15,8 +15,24 @@ import org.springframework.validation.annotation.Validated;
 public record WebhookProperties(
         @NotBlank String segredo,
         @Valid Retry retry,
-        boolean exigirCliente) {
+        boolean exigirIntegracao,
+        @Valid Vendas vendas) {
+
+    /** Defaults para quem constrói o record em teste (yml sempre traz os valores). */
+    public WebhookProperties {
+        if (vendas == null) {
+            vendas = new Vendas(false);
+        }
+    }
 
     public record Retry(@Min(0) long intervaloMs, @Min(0) long maxTentativas) {
+    }
+
+    /**
+     * Regras do evento de venda. {@code exigirClienteFinal=false} aceita venda
+     * sem cliente identificado (snapshot textual apenas); {@code true} manda
+     * para a DLT quando não há documento nem cliente externo cadastrado.
+     */
+    public record Vendas(boolean exigirClienteFinal) {
     }
 }

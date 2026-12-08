@@ -1,5 +1,6 @@
 package dev.bruno.webhookreceiver;
 
+import dev.bruno.webhookreceiver.api.clientes.ClienteFinalRepositorio;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.TreeMap;
@@ -14,6 +15,13 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Idempotencia de negocio: numero de pedido unico por empresa. O reenvio com
  * body identico ja e barrado pela dedup por hash; este com body diferente vira
  * EventoDuplicado (status 5) antes de qualquer escrita.
+ *
+ * <p>Cliente final: {@code pedido.cliente} guarda o nome recebido (snapshot) e
+ * {@code pedido.cliente_id} aponta para o cadastro da empresa. Documento
+ * desconhecido cria o cadastro PROVISORIO; documento invalido e
+ * PayloadInvalidoException (DLT); sem documento, o modo estrito
+ * ({@code webhook.vendas.exigir-cliente-final}) lanca ClienteDesconhecidoException
+ * (DLT) e o modo tolerante so grava o snapshot.
  */
 @Component
 class ProcessadorVendas implements ProcessadorEvento {
@@ -23,11 +31,16 @@ class ProcessadorVendas implements ProcessadorEvento {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final MovimentadorEstoque movimentador;
+    private final ClienteFinalRepositorio clientesFinais;
+    private final WebhookProperties props;
 
-    ProcessadorVendas(JdbcTemplate jdbc, ObjectMapper json, MovimentadorEstoque movimentador) {
+    ProcessadorVendas(JdbcTemplate jdbc, ObjectMapper json, MovimentadorEstoque movimentador,
+            ClienteFinalRepositorio clientesFinais, WebhookProperties props) {
         this.jdbc = jdbc;
         this.json = json;
         this.movimentador = movimentador;
+        this.clientesFinais = clientesFinais;
+        this.props = props;
     }
 
     @Override
@@ -40,6 +53,8 @@ class ProcessadorVendas implements ProcessadorEvento {
         var raiz = PayloadJson.objeto(json, body);
         String numero = PayloadJson.textoObrigatorio(raiz, "numero");
         String cliente = PayloadJson.texto(raiz, "cliente");
+        String documento = PayloadJson.texto(raiz, "clienteDocumento");
+        String clienteExternoId = PayloadJson.texto(raiz, "clienteId");
         String depositoCodigo = PayloadJson.textoObrigatorio(raiz, "deposito");
         var ocorridoEm = PayloadJson.dataHora(raiz, "ocorridoEm");
         var empresa = movimentador.resolverEmpresa(contexto.empresa());
@@ -54,13 +69,16 @@ class ProcessadorVendas implements ProcessadorEvento {
                     "pedido " + numero + " ja processado para " + empresa.nome());
         }
 
+        Long clienteFinalId = resolverClienteFinal(empresa.id(), numero, cliente,
+                documento, clienteExternoId);
         long depositoId = movimentador.resolverDeposito(empresa.id(), depositoCodigo);
         var porProduto = agruparItens(empresa.id(), raiz);
 
         long pedidoId = jdbc.queryForObject("""
-                INSERT INTO pedido (empresa_id, numero, cliente, webhook_id)
-                VALUES (?, ?, ?, ?) RETURNING id
-                """, Long.class, empresa.id(), numero, cliente, contexto.webhookId());
+                INSERT INTO pedido (empresa_id, numero, cliente, cliente_id, webhook_id)
+                VALUES (?, ?, ?, ?, ?) RETURNING id
+                """, Long.class, empresa.id(), numero, cliente, clienteFinalId,
+                contexto.webhookId());
 
         BigDecimal total = BigDecimal.ZERO;
         for (var entrada : porProduto.entrySet()) {
@@ -76,7 +94,34 @@ class ProcessadorVendas implements ProcessadorEvento {
                     movimento.saldoNovo(), movimento.id());
             total = total.add(entrada.getValue().quantidade());
         }
-        return resumo(new Resumo(pedidoId, numero, porProduto.size(), total));
+        return resumo(new Resumo(pedidoId, numero, porProduto.size(), total, clienteFinalId));
+    }
+
+    /**
+     * Tenta identificar o cliente final sem perder a venda:
+     * documento valido -> upsert (cria PROVISORIO); id externo -> resolve o
+     * cadastro existente; nada disso + modo estrito -> DLT.
+     */
+    private Long resolverClienteFinal(long empresaId, String numero, String nome,
+            String documentoBruto, String clienteExternoId) {
+        if (documentoBruto != null) {
+            String documento = DocumentoFiscal.normalizar(documentoBruto);
+            if (!DocumentoFiscal.valido(documento)) {
+                throw new PayloadInvalidoException(
+                        "clienteDocumento invalido (CPF/CNPJ): " + documentoBruto);
+            }
+            return clientesFinais.registrar(empresaId, documento, nome, clienteExternoId);
+        }
+        if (clienteExternoId != null) {
+            return clientesFinais.buscarPorExterno(empresaId, clienteExternoId)
+                    .orElseThrow(() -> new ClienteDesconhecidoException("clienteId "
+                            + clienteExternoId + " nao cadastrado e sem clienteDocumento para criar"));
+        }
+        if (props.vendas().exigirClienteFinal()) {
+            throw new ClienteDesconhecidoException("modo estrito: venda " + numero
+                    + " sem clienteDocumento nem clienteId cadastrado");
+        }
+        return null;
     }
 
     private Map<Long, Item> agruparItens(long empresaId, JsonNode raiz) {
@@ -102,6 +147,7 @@ class ProcessadorVendas implements ProcessadorEvento {
     private record Item(String sku, BigDecimal quantidade) {
     }
 
-    private record Resumo(long pedidoId, String numero, int itens, BigDecimal totalBaixado) {
+    private record Resumo(long pedidoId, String numero, int itens, BigDecimal totalBaixado,
+            Long clienteFinalId) {
     }
 }

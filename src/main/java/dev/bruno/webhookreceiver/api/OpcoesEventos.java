@@ -7,5 +7,5 @@ public record OpcoesEventos(
         List<String> empresas,
         List<String> erps,
         List<String> eventos,
-        List<OpcaoCliente> clientes) {
+        List<OpcaoIntegracao> integracoes) {
 }

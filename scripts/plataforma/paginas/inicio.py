@@ -13,7 +13,7 @@ def retrato():
 
 
 def render():
-    st.title("Plataforma do cliente")
+    st.title("Plataforma de integração")
     st.caption(
         "Console de operacao do receptor de webhooks - fase 2 "
         "(Streamlit + API Spring Boot, sem acesso direto ao banco)."

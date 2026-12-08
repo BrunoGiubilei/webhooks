@@ -21,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Simulador de carga do console: um agendador gera eventos e os publica pelo
- * mesmo {@link ServicoRecebimento} do receptor (resolve o segredo do cliente,
+ * mesmo {@link ServicoRecebimento} do receptor (resolve o segredo da integração,
  * assina e manda no Kafka) em vez de chamar o próprio /webhooks por HTTP.
  *
  * <p>Uma simulação por vez. O agendador é de thread única: acima da taxa que

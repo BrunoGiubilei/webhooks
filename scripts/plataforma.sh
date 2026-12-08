@@ -2,10 +2,10 @@
 # Sobe/desce o ambiente de estudo da plataforma de webhooks.
 #
 # Uso:
-#   ./scripts/plataforma.sh subir            # k3d (se existir) ou app local
-#   ./scripts/plataforma.sh subir --local    # forca Spring Boot local (perfil local)
-#   ./scripts/plataforma.sh subir --cluster  # forca app no k3d
-#   ./scripts/plataforma.sh parar            # derruba console, app e infra
+#   ./scripts/plataforma.sh start            # k3d (se existir) ou app local
+#   ./scripts/plataforma.sh start --local    # forca Spring Boot local (perfil local)
+#   ./scripts/plataforma.sh start --cluster  # forca app no k3d
+#   ./scripts/plataforma.sh stop             # derruba console, app e infra
 #   ./scripts/plataforma.sh status           # o que esta no ar + links
 #
 # PIDs e logs ficam em .run/ (ignorado pelo git).
@@ -463,7 +463,7 @@ parar() {
   if docker compose stop; then ok "containers parados (volumes preservados)"; else falha "docker compose stop"; fi
 
   passo 4/4 "Tudo parado"
-  echo "  Para subir de novo: ./scripts/plataforma.sh subir"
+  echo "  Para subir de novo: ./scripts/plataforma.sh start"
 }
 
 mostrar_status() {
@@ -506,13 +506,13 @@ modo="$(modo_padrao)"
 [ "${2:-}" = "--cluster" ] && modo=cluster
 
 case "$acao" in
-  subir)  subir "$modo" ;;
-  parar)  parar ;;
+  start)  subir "$modo" ;;
+  stop)   parar ;;
   status) mostrar_status ;;
   *)
-    echo "Uso: $0 {subir|parar|status} [--local|--cluster]"
-    echo "  subir    sobe Kafka/Postgres, a app (k3d ou local) e o console Streamlit"
-    echo "  parar    derruba console, app, port-forward e containers (volumes ficam)"
+    echo "Uso: $0 {start|stop|status} [--local|--cluster]"
+    echo "  start    sobe Kafka/Postgres, a app (k3d ou local) e o console Streamlit"
+    echo "  stop     derruba console, app, port-forward e containers (volumes ficam)"
     echo "  status   mostra o que esta no ar e os links"
     exit 1
     ;;

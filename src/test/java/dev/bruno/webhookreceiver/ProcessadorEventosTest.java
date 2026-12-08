@@ -68,6 +68,7 @@ class ProcessadorEventosTest {
                 WHERE pedido_id IN (SELECT id FROM pedido WHERE empresa_id = ?)
                 """, empresaId);
         jdbc.update("DELETE FROM pedido WHERE empresa_id = ?", empresaId);
+        jdbc.update("DELETE FROM cliente_final WHERE empresa_id = ?", empresaId);
         jdbc.update("""
                 DELETE FROM movimentacao_estoque
                 WHERE produto_id IN (SELECT id FROM produto WHERE empresa_id = ?)
@@ -100,6 +101,12 @@ class ProcessadorEventosTest {
 
     private String pedido(String numero, int quantidade) {
         return "{\"numero\":\"" + numero + "\",\"cliente\":\"Fulano\",\"deposito\":\"01\","
+                + "\"itens\":[{\"sku\":\"" + skuA + "\",\"quantidade\":" + quantidade + "}]}";
+    }
+
+    private String pedidoComDocumento(String numero, int quantidade, String documento) {
+        return "{\"numero\":\"" + numero + "\",\"cliente\":\"Fulano\","
+                + "\"clienteDocumento\":\"" + documento + "\",\"deposito\":\"01\","
                 + "\"itens\":[{\"sku\":\"" + skuA + "\",\"quantidade\":" + quantidade + "}]}";
     }
 
@@ -206,5 +213,67 @@ class ProcessadorEventosTest {
         processar("VENDAS", pedido("P-" + sufixo, 5));
 
         assertThat(saldo(produtoA)).isEqualByComparingTo("-5");
+    }
+
+    @Test
+    void vendas_comDocumento_criaClienteFinalProvisorioEVinculaAoPedido() {
+        entrada(skuA, 10);
+
+        processar("VENDAS", pedidoComDocumento("P-" + sufixo, 2, "529.982.247-25"));
+
+        var cliente = jdbc.queryForMap(
+                "SELECT id, documento, status FROM cliente_final WHERE empresa_id = ?", empresaId);
+        assertThat(cliente.get("documento")).isEqualTo("52998224725");
+        assertThat(cliente.get("status")).isEqualTo("PROVISORIO");
+        assertThat(jdbc.queryForObject("""
+                SELECT cliente_id FROM pedido WHERE empresa_id = ? AND numero = ?
+                """, Long.class, empresaId, "P-" + sufixo)).isEqualTo(cliente.get("id"));
+    }
+
+    @Test
+    void vendas_mesmoDocumento_reutilizaClienteFinal() {
+        entrada(skuA, 10);
+        processar("VENDAS", pedidoComDocumento("P-A-" + sufixo, 2, "529.982.247-25"));
+        processar("VENDAS", pedidoComDocumento("P-B-" + sufixo, 2, "52998224725"));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM cliente_final WHERE empresa_id = ?", Integer.class, empresaId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(DISTINCT cliente_id) FROM pedido WHERE empresa_id = ?
+                """, Integer.class, empresaId)).isEqualTo(1);
+    }
+
+    @Test
+    void vendas_clienteIdJaCadastrado_resolveSemDocumento() {
+        long clienteId = jdbc.queryForObject("""
+                INSERT INTO cliente_final (empresa_id, documento, nome, status, cliente_externo_id)
+                VALUES (?, '52998224725', 'Fulano', 'ATIVO', 'ERP-1') RETURNING id
+                """, Long.class, empresaId);
+        entrada(skuA, 10);
+
+        processar("VENDAS", "{\"numero\":\"P-" + sufixo + "\",\"clienteId\":\"ERP-1\","
+                + "\"deposito\":\"01\",\"itens\":[{\"sku\":\"" + skuA + "\",\"quantidade\":2}]}");
+
+        assertThat(jdbc.queryForObject("""
+                SELECT cliente_id FROM pedido WHERE empresa_id = ? AND numero = ?
+                """, Long.class, empresaId, "P-" + sufixo)).isEqualTo(clienteId);
+    }
+
+    @Test
+    void vendas_documentoInvalido_ePayloadInvalido() {
+        assertThatThrownBy(() -> processar("VENDAS",
+                pedidoComDocumento("P-" + sufixo, 1, "111.111.111-11")))
+                .isInstanceOf(PayloadInvalidoException.class)
+                .hasMessageContaining("clienteDocumento");
+    }
+
+    @Test
+    void vendas_clienteIdSemCadastro_eClienteDesconhecido() {
+        assertThatThrownBy(() -> processar("VENDAS",
+                "{\"numero\":\"P-" + sufixo + "\",\"clienteId\":\"ERP-NAO-EXISTE\","
+                        + "\"deposito\":\"01\",\"itens\":[{\"sku\":\"" + skuA + "\",\"quantidade\":1}]}"))
+                .isInstanceOf(ClienteDesconhecidoException.class)
+                .hasMessageContaining("clienteId");
     }
 }

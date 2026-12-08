@@ -3,7 +3,7 @@ package dev.bruno.webhookreceiver;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-import dev.bruno.webhookreceiver.api.ClienteRepositorio;
+import dev.bruno.webhookreceiver.api.IntegracaoRepositorio;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,31 +14,32 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class SegredoServiceTest {
 
     @Mock
-    private ClienteRepositorio clientes;
+    private IntegracaoRepositorio integracoes;
 
-    private SegredoService servico(boolean exigirCliente) {
-        return new SegredoService(clientes,
-                new WebhookProperties("segredo-global", new WebhookProperties.Retry(1000, 2), exigirCliente));
+    private SegredoService servico(boolean exigirIntegracao) {
+        return new SegredoService(integracoes,
+                new WebhookProperties("segredo-global", new WebhookProperties.Retry(1000, 2),
+                        exigirIntegracao, new WebhookProperties.Vendas(false)));
     }
 
     @Test
-    void usaOSegredoDoClienteQuandoExiste() {
-        when(clientes.segredoAtivo("empresaA", "PROTHEUS")).thenReturn(Optional.of("segredo-do-cliente"));
+    void usaOSegredoDaIntegracaoQuandoExiste() {
+        when(integracoes.segredoAtivo("empresaA", "PROTHEUS")).thenReturn(Optional.of("segredo-da-integracao"));
 
-        assertThat(servico(false).buscar("empresaA", "PROTHEUS")).contains("segredo-do-cliente");
-        assertThat(servico(true).buscar("empresaA", "PROTHEUS")).contains("segredo-do-cliente");
+        assertThat(servico(false).buscar("empresaA", "PROTHEUS")).contains("segredo-da-integracao");
+        assertThat(servico(true).buscar("empresaA", "PROTHEUS")).contains("segredo-da-integracao");
     }
 
     @Test
-    void semCliente_caiNoSegredoGlobalQuandoNaoEEstrito() {
-        when(clientes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
+    void semIntegracao_caiNoSegredoGlobalQuandoNaoEEstrito() {
+        when(integracoes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
 
         assertThat(servico(false).buscar("empresaB", "BLING")).contains("segredo-global");
     }
 
     @Test
-    void semCliente_emModoEstrito_retornaVazio() {
-        when(clientes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
+    void semIntegracao_emModoEstrito_retornaVazio() {
+        when(integracoes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
 
         assertThat(servico(true).buscar("empresaB", "BLING")).isEmpty();
     }

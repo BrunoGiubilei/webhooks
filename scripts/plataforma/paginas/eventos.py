@@ -71,6 +71,7 @@ def corpo_vendas() -> str:
         {
             "numero": f"P-{uuid.uuid4().hex[:8]}",
             "cliente": "Cliente de estudo",
+            "clienteDocumento": "529.982.247-25",
             "deposito": "01",
             "itens": [{"sku": "QM-500", "quantidade": 2}],
         },
@@ -91,23 +92,25 @@ def opcoes_da_api():
     codigo, dados = comum.api("GET", "/eventos/opcoes")
     if codigo != 200:
         return [], [], f"HTTP {codigo} - {dados}"
-    return dados.get("clientes", []), dados["eventos"], None
+    return dados.get("integracoes", []), dados["eventos"], None
 
 
 def campos_do_envio():
-    """Empresa/ERP do cadastro de clientes e evento do catalogo ativo (travado)."""
-    clientes, eventos, erro = opcoes_da_api()
+    """Empresa/ERP do cadastro de integracoes e evento do catalogo ativo (travado)."""
+    integracoes, eventos, erro = opcoes_da_api()
     if erro:
         st.warning(
             f"API do console indisponivel ({erro}): Empresa, ERP e Evento ficam livres."
         )
 
     c1, c2, c3 = st.columns(3)
-    if clientes:
-        empresas = sorted({cliente["empresa"] for cliente in clientes})
+    if integracoes:
+        empresas = sorted({integracao["empresa"] for integracao in integracoes})
         empresa = c1.selectbox("Empresa", empresas, key="envio_empresa")
         erps = sorted(
-            cliente["erp"] for cliente in clientes if cliente["empresa"] == empresa
+            integracao["erp"]
+            for integracao in integracoes
+            if integracao["empresa"] == empresa
         )
         erp = c2.selectbox("ERP", erps, key="envio_erp")
     else:
@@ -129,13 +132,15 @@ def mostrar_envio(resultado):
     st.divider()
     st.subheader("Ultimo envio")
     if resultado["status"] == 202:
-        st.success("202 - evento aceito no Kafka (a API assinou com o segredo do cliente)")
+        st.success("202 - evento aceito no Kafka (a API assinou com o segredo da integração)")
     elif resultado["status"] == 401:
         st.error("401 - nao autenticado no console (confira usuario/senha)")
     elif resultado["status"] == 404:
-        st.error("404 - empresa/ERP sem cliente cadastrado (webhook.exigir-cliente)")
+        st.error("404 - empresa/ERP sem integração cadastrada (webhook.exigir-integracao)")
     elif resultado["status"] == 400:
         st.error("400 - pedido invalido (campo obrigatorio vazio)")
+    elif resultado["status"] == 422:
+        st.error("422 - contrato incompleto (ex.: VENDAS sem clienteDocumento no modo estrito)")
     elif resultado["status"] == -1:
         st.error(f"aplicacao fora do ar? {resultado['resposta']}")
     else:
@@ -149,7 +154,7 @@ def mostrar_envio(resultado):
 def render():
     st.title("Gerar eventos")
     st.caption(
-        "O envio vai para a API do console, que resolve o segredo do cliente, "
+        "O envio vai para a API do console, que resolve o segredo da integração, "
         "assina com HMAC-SHA256 e publica no Kafka. O console nunca ve o segredo."
     )
 
@@ -207,7 +212,7 @@ def render():
     st.subheader("Simulacao de carga")
     st.caption(
         "A API inicia um agendador no servidor que gera eventos e os publica pelo "
-        "mesmo ServicoRecebimento do receptor (resolve o segredo do cliente, "
+        "mesmo ServicoRecebimento do receptor (resolve o segredo da integração, "
         "assina e manda no Kafka)."
     )
 

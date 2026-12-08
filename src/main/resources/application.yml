@@ -22,7 +22,10 @@ server:
   shutdown: graceful
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
-  exigir-cliente: ${WEBHOOK_EXIGIR_CLIENTE:false}
+  exigir-integracao: ${WEBHOOK_EXIGIR_INTEGRACAO:false}
+  vendas:
+    # true = VENDA sem clienteDocumento (e sem clienteId cadastrado) vai para a DLT
+    exigir-cliente-final: ${WEBHOOK_VENDAS_EXIGIR_CLIENTE_FINAL:false}
   retry:
     intervalo-ms: 1000
     max-tentativas: 2   # 2 retries + 1 tentativa inicial = 3 execucoes

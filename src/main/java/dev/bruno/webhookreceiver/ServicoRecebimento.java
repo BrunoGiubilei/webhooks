@@ -9,7 +9,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Caminho único de entrada de um evento: resolve o segredo do cliente, confere
+ * Caminho único de entrada de um evento: resolve o segredo da integração, confere
  * (ou gera) a assinatura HMAC-SHA256 e publica no Kafka com a chave
  * {@code empresa_erp_evento}.
  *
@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
  *   <li>o receptor externo ({@code POST /webhooks}): o ERP manda o body e a
  *       assinatura que calculou com o segredo compartilhado;</li>
  *   <li>a API do console ({@code POST /api/webhooks}): o usuário já foi
- *       autenticado pelo Spring Security e a API assina com o segredo do
- *       cliente, que nunca sai do servidor.</li>
+ *       autenticado pelo Spring Security e a API assina com o segredo da
+ *       integração, que nunca sai do servidor.</li>
  * </ul>
  */
 @Service

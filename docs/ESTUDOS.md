@@ -20,7 +20,7 @@ integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
 ## História principal: sistema de webhooks da UP Vendas
 
 - Servlet REST recebe o POST, valida assinatura HMAC-SHA256 do body (um timestamp no body torna
-  cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com cliente, tipo de evento
+  cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com empresa/ERP, tipo de evento
   (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (PROTHEUS/BLING...).
 - Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado;
   request e response ficam na tabela. Retentativa com coluna de agendamento.
@@ -150,6 +150,21 @@ mesma ordem (`produto_id`) para evitar deadlock.
 **Regra dependente de outra tabela:** não existe `CHECK (quantidade >= 0)` em `estoque` porque a
 regra depende de `empresa.permitir_estoque_negativo`; validação no handler, dentro da transação.
 
+**Identidade do cliente final (implementado):** `pedido.cliente` é um **snapshot** do texto que o
+ERP mandou; `pedido.cliente_id` aponta para `cliente_final`, cadastro por empresa com
+`documento` (CPF/CNPJ normalizado e validado por dígito verificador) único. O upsert do evento é
+`INSERT ... ON CONFLICT (empresa_id, documento) DO UPDATE`: documento desconhecido nasce
+`PROVISORIO` (nunca perde a venda) e o console promove para `ATIVO`; um cadastro já promovido não
+é sobrescrito pelo ERP. Três defesas em camadas: (1) borda valida o contrato e devolve 422;
+(2) documento inválido é `PayloadInvalidoException` (DLT, não retenta); (3) modo estrito
+(`webhook.vendas.exigir-cliente-final`) trata cliente não identificado como
+`ClienteDesconhecidoException` (DLT), para quando o contrato exige cliente cadastrado. O id externo
+do ERP resolve o cadastro sem documento, mas só se já foi sincronizado.
+
+**Snapshot x FK:** guardar só a FK perde o nome histórico (o cadastro pode ser renomeado ou
+inativado); guardar só o texto perde agrupamento e deduplicação. Guardar os dois é o padrão de
+sistemas de pedido: a FK é a identidade atual, o texto é o que o documento original dizia.
+
 ---
 
 # Parte 4 — PostgreSQL e transações
@@ -195,7 +210,8 @@ aplicada sem reexecutar o passado; a V2 em diante roda normal. Banco vazio: V1, 
 
 **Neste projeto:** `V1` documenta o schema antigo (`webhook` + `cliente`); `V2` cria o modelo ERP
 (empresa/erp/evento/usuario/deposito/produto/estoque/movimentacao) com backfill e seeds; `V3`
-adiciona `pedido`/`item_pedido`. `db/init` saiu do repo e do compose.
+adiciona `pedido`/`item_pedido`; `V4` renomeia `cliente` para `integracao` (a credencial do par
+empresa/ERP, não o cliente final do pedido). `db/init` saiu do repo e do compose.
 
 **Janela de indisponibilidade x expand/contract:** uma migração que remove coluna usada pelo pod
 antigo exige parar a versão antiga antes. Alternativa avançada: expand/contract em duas
@@ -217,13 +233,13 @@ migração rodou; confira `flyway_schema_history`.
   assinatura). Vai para cofre/KMS, **nunca** para hash.
 
 **Assinatura HMAC:** `HMAC-SHA256(segredo, body)` em hex; o receptor recalcula e compara com
-`MessageDigest.isEqual` (tempo constante, não vaza prefixo). Ela prova que o cliente conhece o
+`MessageDigest.isEqual` (tempo constante, não vaza prefixo). Ela prova que a integração conhece o
 segredo compartilhado, sem trafegar o segredo.
 
-**Segredo por cliente:** o cliente cadastrado tem segredo próprio (precedência); sem cadastro,
-vale o global enquanto `webhook.exigir-cliente=false`; modo estrito = 401.
+**Segredo por integração:** a integração cadastrada tem segredo próprio (precedência); sem cadastro,
+vale o global enquanto `webhook.exigir-integracao=false`; modo estrito = 401.
 
-**Console não pode assinar:** o segredo do cliente é mascarado na API de propósito. O console
+**Console não pode assinar:** o segredo da integração é mascarado na API de propósito. O console
 chama `POST /api/webhooks` (autenticado) e a **API** assina no servidor. O mesmo vale para o
 simulador de carga, que usa o `ServicoRecebimento` em vez de HTTP para si mesmo.
 
@@ -419,7 +435,7 @@ Jenkins = build/test/artefato; Spinnaker = promoção do artefato entre ambiente
 - **Por que baseline-on-migrate?** Marcar a V1 como aplicada num banco que já existia, sem reexecutar.
 - **Por que HMAC não pode virar hash?** A aplicação precisa do segredo original para assinar; senha nunca precisa voltar.
 - **Por que BCrypt?** Salt + custo: força bruta caro e hashes diferentes para a mesma senha.
-- **Por que o console não assina o webhook?** Não conhece o segredo do cliente (mascarado de propósito); a API assina.
+- **Por que o console não assina o webhook?** Não conhece o segredo da integração (mascarado de propósito); a API assina.
 - **Por que headers além da chave?** `split("_")` quebra com "_" no nome; header carrega o valor exato.
 - **Por que porta-forward no smoke test?** Service ClusterIP só é acessível dentro do cluster.
 - **Por que tag de commit?** Correlaciona pod e commit; `latest` esconde versão.

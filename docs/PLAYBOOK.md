@@ -6,7 +6,7 @@
 ## Visão em 30 segundos
 
 ```
-simulador / testar-webhooks.sh / cliente
+simulador / testar-webhooks.sh / integração
         │  POST /webhooks (HMAC-SHA256)
         ▼
 WebhookController ──► Kafka (tópico webhooks, 3 partições, chave empresa_erp_evento)
@@ -28,7 +28,7 @@ A app roda de duas formas: **local** (`./mvnw spring-boot:run`, porta 8080) ou *
 |---|---|---|
 | Recepção | Spring Boot 4.2, Java 21: HMAC-SHA256, publica no Kafka com chave `empresa_erp_evento` | `src/main/java/.../WebhookController.java` |
 | Consumo | `@KafkaListener` (grupo `processador-webhooks`) → `ProcessadorWebhook` idempotente | `WebhookListener`, `ProcessadorWebhook` |
-| Banco | Postgres 16, tabelas do modelo ERP (`empresa`, `erp`, `evento`, `cliente`, `deposito`, `produto`, `estoque`, `movimentacao_estoque`) + inbox `webhook` (status 1–5) | `src/main/resources/db/migration/` |
+| Banco | Postgres 16, tabelas do modelo ERP (`empresa`, `erp`, `evento`, `integracao`, `cliente_final`, `pedido`, `deposito`, `produto`, `estoque`, `movimentacao_estoque`) + inbox `webhook` (status 1–5) | `src/main/resources/db/migration/` |
 | Resiliência | Retry bloqueante com backoff → DLT `webhooks-dlt` → status 4 em `REQUIRES_NEW` | `KafkaConfig`, `RegistradorFalha` |
 | Observabilidade | Actuator/Micrometer: counter por resultado, lag do broker por partição, gauge de status; painel Streamlit | `MetricasWebhook`, `MetricasKafka`, `MetricasStatus`, `scripts/painel.py` |
 | Testes | 15 testes (Mockito no controller/processador, proxy de `@Transactional`, métricas, contexto) | `./mvnw test` |
@@ -165,7 +165,7 @@ Depois dos cenários, para voltar ao cluster: `kubectl scale deployment/webhook-
 | `Secret` em base64 no git | Secret Manager/Vault + External Secrets (nada de segredo no repo) |
 | HPA por CPU | KEDA escalando por **LAG** do consumer group (consumidor não escala por CPU) |
 | Logs no terminal / `app.log` | Logs centralizados (Loki/ELK/Datadog) |
-| HMAC com segredo padrão | Segredo por cliente no cofre, rotação, TLS + SASL no Kafka |
+| HMAC com segredo padrão | Segredo por integração no cofre, rotação, TLS + SASL no Kafka |
 | 8 GB, uma máquina | Capacidade distribuída, limites/requests dimensionados por carga |
 
 O que **não muda** (e por isso foi implementado assim): idempotência por `(partição, offset)` + `hash_body`, retry com DLT, status por mensagem, chave Kafka = unidade de ordem, at-least-once com consumidor idempotente, métricas de negócio vs infra, probes separadas, shutdown gracioso.
@@ -178,9 +178,9 @@ O que **não muda** (e por isso foi implementado assim): idempotência por `(par
 - Escala de consumidor: 3 partições limitam a 3 pods úteis (o HPA de estudo sobe 5 de propósito, para mostrar 2 ociosos).
 - Backup/restore, retenção, LGPD, multi-tenant de verdade.
 
-## 6. Próximo projeto: plataforma do cliente
+## 6. Próximo projeto: plataforma de integração
 
-Ideia: um "console do cliente" que substitua o conjunto painel + simulador + curls por uma interface de operação, no espírito de um portal de integração de ERP.
+Ideia: um "console de integração" que substitua o conjunto painel + simulador + curls por uma interface de operação, no espírito de um portal de integração de ERP.
 
 **Funcionalidades candidatas**
 
@@ -188,13 +188,13 @@ Ideia: um "console do cliente" que substitua o conjunto painel + simulador + cur
 - **Gerenciar dados**: lista da tabela `webhook` com filtro por status/empresa/evento, detalhe de `request`/`response`/`tentativas`/`kafka_particao`/`kafka_offset`.
 - **Operação**: ver a DLT, reprocessar uma mensagem (publicar de volta no tópico), marcar/cancelar.
 - **Métricas**: taxa por resultado, LAG broker por partição, distribuição por status, taxa de erro, comparação counter x banco (o que o painel já faz).
-- **Multi-cliente**: cadastro de empresas/ERPs com segredo próprio (um HMAC por cliente).
+- **Multi-integração**: cadastro de empresas/ERPs com segredo próprio (um HMAC por integração).
 
 **Caminho sugerido (fases)**
 
 1. ~~**Streamlit multipágina**~~ **feito em 07/12/2026** (`scripts/plataforma/`): Início (saúde + contagem por status), Gerar eventos (envio único assinado + simulador de carga), Eventos recebidos (filtros e detalhe no Postgres) e Métricas (reaproveita `scripts/painel.py`). Sem backend novo.
 2. ~~**API Spring Boot**~~ **feito em 07/12/2026**: pacote `api/` no mesmo app (`GET /api/eventos` com filtros e paginação, `/api/eventos/resumo`, `/api/eventos/opcoes`, `/api/eventos/{id}`, `GET /api/dlt` + `POST /api/dlt/{id}/reprocessar`, `POST/GET/DELETE /api/simulacao`) e o console Streamlit consumindo a API (não fala mais com o Postgres direto).
-3. ~~**Autenticação/perfis**~~ **feito em 07/12/2026**: Spring Security com HTTP Basic (perfis `ADMIN` e `OPERADOR`), login no Streamlit e segredo HMAC por cliente na tabela `cliente` (rotação, mascaramento e modo estrito `webhook.exigir-cliente`).
+3. ~~**Autenticação/perfis**~~ **feito em 07/12/2026**: Spring Security com HTTP Basic (perfis `ADMIN` e `OPERADOR`), login no Streamlit e segredo HMAC por integração na tabela `integracao` (rotação, mascaramento e modo estrito `webhook.exigir-integracao`).
 
 ```bash
 # fase 2 no ar (Postgres e a app Spring Boot precisam estar rodando)

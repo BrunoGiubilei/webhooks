@@ -132,6 +132,7 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
 - **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as paginas com AppTest.
 - **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por cliente (`cliente`, `SegredoService`, mascarado na API). `webhook.exigir-cliente=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global.
+- **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` passou a devolver `clientes`) e os eventos ja vistos; Evento aceita um tipo novo. Sem a API, cai em campos livres.
 - Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente". `scripts/plataforma.sh {subir|parar|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 
 ## Armadilhas já encontradas

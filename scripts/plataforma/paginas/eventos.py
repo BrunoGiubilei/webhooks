@@ -21,6 +21,54 @@ def corpo_falha() -> str:
     return json.dumps({"falhar": True, "id": str(uuid.uuid4())}, separators=(",", ":"))
 
 
+EVENTO_PADRAO = "VENDAS"
+
+
+@st.cache_data(ttl=10, show_spinner=False)
+def opcoes_da_api():
+    """Pares empresa/ERP cadastrados e eventos ja vistos, pela API do console.
+
+    Devolve ([], [], erro) quando a API nao responde: a pagina cai em campos
+    livres em vez de ficar inutilizavel.
+    """
+    codigo, dados = comum.api("GET", "/eventos/opcoes")
+    if codigo != 200:
+        return [], [], f"HTTP {codigo} - {dados}"
+    return dados.get("clientes", []), dados["eventos"], None
+
+
+def campos_do_envio():
+    """Empresa/ERP do cadastro de clientes e evento conhecido (permite novo)."""
+    clientes, eventos, erro = opcoes_da_api()
+    if erro:
+        st.warning(
+            f"API do console indisponivel ({erro}): Empresa, ERP e Evento ficam livres."
+        )
+
+    c1, c2, c3 = st.columns(3)
+    if clientes:
+        empresas = sorted({cliente["empresa"] for cliente in clientes})
+        empresa = c1.selectbox("Empresa", empresas, key="envio_empresa")
+        erps = sorted(
+            cliente["erp"] for cliente in clientes if cliente["empresa"] == empresa
+        )
+        erp = c2.selectbox("ERP", erps, key="envio_erp")
+    else:
+        empresa = c1.text_input("Empresa", "empresaA", key="envio_empresa_livre")
+        erp = c2.text_input("ERP", "PROTHEUS", key="envio_erp_livre")
+
+    eventos = eventos or [EVENTO_PADRAO]
+    evento = c3.selectbox(
+        "Evento",
+        eventos,
+        index=eventos.index(EVENTO_PADRAO) if EVENTO_PADRAO in eventos else 0,
+        accept_new_options=True,
+        key="envio_evento",
+        help="Lista os eventos ja vistos; digite um novo quando o ERP criar um tipo novo.",
+    )
+    return empresa, erp, evento
+
+
 def mostrar_envio(resultado):
     st.divider()
     st.subheader("Ultimo envio")
@@ -66,12 +114,10 @@ def render():
         help='O consumidor simula falha quando o body contem "falhar":true (sem espaco).',
     )
 
-    with st.form("enviar"):
-        c1, c2, c3 = st.columns(3)
-        empresa = c1.text_input("Empresa", "empresaA")
-        erp = c2.text_input("ERP", "PROTHEUS")
-        evento = c3.text_input("Evento", "VENDAS")
-        enviar = st.form_submit_button("Assinar e enviar", type="primary")
+    # Fora de st.form de proposito: dentro do form o Streamlit so atualiza os
+    # widgets no submit, e a lista de ERPs depende da empresa escolhida.
+    empresa, erp, evento = campos_do_envio()
+    enviar = st.button("Assinar e enviar", type="primary")
 
     if enviar:
         body = body_texto.encode("utf-8")

@@ -255,6 +255,17 @@ CRUMB=$(curl -s -c $COOKIE localhost:8090/crumbIssuer/api/json \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["crumbRequestField"]+": "+d["crumb"])')
 curl -s -b $COOKIE -X POST -H "$CRUMB" localhost:8090/job/webhook-receiver/build
 curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
+
+# Dia a dia do deploy pela UI (http://localhost:8090), antes de apertar Build:
+# 1. git status limpo: o job builda o HEAD do repo, nao a pasta de trabalho
+# 2. docker compose up -d          (Kafka + Postgres: os testes de integracao precisam)
+# 3. k3d cluster list             (no Ready; ./scripts/plataforma.sh subir repara apos reboot)
+# 4. docker start jenkins         (se o container estiver parado)
+# 5. pare a app local            (Hikari 10 + pod 10 + testes 10 estoura max_connections=30)
+# 6. kubectl scale deployment/webhook-receiver --replicas=1
+#    (o `plataforma.sh parar` deixa em 0; com 0 o smoke test via port-forward falha)
+# 7. job webhook-receiver -> Build with Parameters -> DEPLOY marcado -> Build
+#    DEPLOY desmarcado = so testes/pacote/imagem, sem publicar no cluster
 ```
 
 ## Plataforma do cliente (fase 3)

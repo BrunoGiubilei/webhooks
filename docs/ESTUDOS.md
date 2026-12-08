@@ -1,26 +1,41 @@
-# ESTUDOS — conceitos praticados neste projeto
+# ESTUDOS — playbook consolidado (conceito -> prática -> resposta curta)
 
-Caderno de estudo do projeto: o que foi praticado, comparações entre ferramentas e respostas curtas para consultar depois.
+Caderno final do projeto: cada conceito abaixo foi **praticado aqui** (receptor de webhooks
+Spring Boot + Kafka + Postgres, console Streamlit, k3d, Jenkins). Serve para revisar e para
+explicar em voz alta. O "como operar" fica em `COMANDOS.md`/`PLAYBOOK.md`; aqui fica o "por quê".
 
 ## Temas de estudo
-**Ferramentas e assuntos:** Kafka, Spring Boot, PostgreSQL/SQL complexo, Kubernetes, Docker, CI/CD (Jenkins, Bitbucket, Spinnaker), GCP (Pub/Sub, Dataflow, Spanner), Datadog/observabilidade, JUnit/Mockito, REST/JSON.
 
-**Base prática:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas), integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
-**Praticado neste projeto:** Kafka, Spring Boot, JUnit/Mockito, GCP, Dataflow, Spanner, Datadog, Kubernetes (registrado abaixo).
+**Ferramentas:** Kafka, Spring Boot 4, PostgreSQL/SQL, Flyway, Kubernetes (k3d), Docker,
+CI/CD (Jenkins, Bitbucket Pipelines, Spinnaker), GCP (Pub/Sub, Dataflow, Spanner),
+Datadog/observabilidade, JUnit/Mockito, REST/JSON, Streamlit.
+
+**Base prática:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas),
+integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
+
+---
+
+# Parte 1 — Do negócio ao Kafka
 
 ## História principal: sistema de webhooks da UP Vendas
 
-- Servlet REST recebe o POST, valida assinatura HMAC-SHA256 do body (um timestamp no body torna cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com cliente, tipo de evento (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (PROTHEUS/BLING...).
-- Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado; request e response ficam na tabela. Retentativa com coluna de agendamento.
-- Um `.jar` (daemon) em outra VM, acionado por cron/.service a cada minuto: `--verificar-fila` busca pendentes e dispara `--processar-webhook` via FIFO com chave composta `fifo_empresa_erp_evento` (ordem por chave). Concorrência por `flock`; um "lixeiro" na query de pendentes devolve à fila eventos presos em status 2. Monitoramento com Streamlit.
+- Servlet REST recebe o POST, valida assinatura HMAC-SHA256 do body (um timestamp no body torna
+  cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com cliente, tipo de evento
+  (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (PROTHEUS/BLING...).
+- Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado;
+  request e response ficam na tabela. Retentativa com coluna de agendamento.
+- Um `.jar` (daemon) em outra VM, acionado por cron/.service a cada minuto: `--verificar-fila`
+  busca pendentes e dispara `--processar-webhook` via FIFO com chave composta
+  `fifo_empresa_erp_evento` (ordem por chave). Concorrência por `flock`; um "lixeiro" devolve à
+  fila eventos presos em status 2. Monitoramento com Streamlit.
 
-**Pontos de atenção (perguntas que o estudo deve responder):**
-- `flock` só vale em uma máquina -> evolução: `SELECT ... FOR UPDATE SKIP LOCKED` ou Kafka (é o que este projeto demonstra).
-- Critério do lixeiro: só tempo, ou também verificava se o worker estava vivo?
-- Limite de tentativas / poison message (hoje: DLQ no item 3).
-- Ordem ao devolver um evento antigo à fila.
+**Pontos de atenção que o estudo investigou:**
+- `flock` só vale em uma máquina -> evolução: `SELECT ... FOR UPDATE SKIP LOCKED` ou Kafka
+  (é o que este projeto demonstra).
+- Limite de tentativas / poison message -> resolvido com DLT + status 4.
+- Ordem ao devolver um evento antigo à fila -> Kafka garante ordem por chave na partição.
 
-## Comparação UP Vendas x Kafka
+## UP Vendas x Kafka
 
 | UP Vendas | Este projeto (Kafka) |
 |---|---|
@@ -33,33 +48,268 @@ Caderno de estudo do projeto: o que foi praticado, comparações entre ferrament
 | Eventos com erro parados | DLQ (`webhooks-dlt`) + status 4 |
 | Tabela = fila + estado | Tabela = só registro, status e idempotência |
 
-Conceitos: tópico/partição ≈ chave composta; offset por consumer group x status por mensagem; consumer group = aplicações diferentes lendo o mesmo fluxo (ou instâncias dividindo a carga), não "um consumidor por chave".
+**Frase:** *"Kafka cuida do transporte; a tabela cuida do estado por mensagem."*
 
-## Respostas-chave já construídas
+---
 
-**At-least-once (experimento feito):** "Derrubei o consumidor com `kill -9` no meio do processamento. O grupo ficou com LAG 1 porque o offset só é confirmado depois que o listener termina. Ao subir de novo, a mesma mensagem voltou com o mesmo offset. É at-least-once: não perde mensagem, mas pode duplicar. Por isso o consumidor precisa ser idempotente — no meu sistema da UP Vendas isso era o status 5."
+# Parte 2 — Kafka na prática
 
-**Por que existe a tabela, se o Kafka já garante tanta coisa:** "O Kafka garante entrega, ordem por partição e reentrega, mas offset e efeito colateral não são atômicos. A idempotência do efeito é responsabilidade do consumidor. Uso uma tabela com constraint única por (partição, offset), na mesma transação do processamento: isso me dá idempotência real, status por mensagem, auditoria e reprocessamento seletivo — o que o Kafka sozinho não dá (ele só sabe até que offset o grupo leu)."
+**Por que existe a tabela, se o Kafka já garante tanta coisa:** "O Kafka garante entrega, ordem
+por partição e reentrega, mas offset e efeito colateral não são atômicos. A idempotência do efeito
+é responsabilidade do consumidor. Uso uma tabela com constraint única por (partição, offset), na
+mesma transação do processamento: isso me dá idempotência real, status por mensagem, auditoria e
+reprocessamento seletivo — o que o Kafka sozinho não dá (ele só sabe até que offset o grupo leu)."
 
-**Dois tipos de duplicata:** (1) reentrega técnica do Kafka -> mesma partição + mesmo offset -> `UNIQUE` + `ON CONFLICT DO NOTHING`; (2) duplicado de negócio (ERP reenvia o mesmo evento) -> offsets diferentes -> `hash_body` + status 3 -> grava como status 5. Só conta como duplicado se o anterior teve sucesso.
+**At-least-once (experimento feito):** "Derrubei o consumidor com `kill -9` no meio do
+processamento. O grupo ficou com LAG 1 porque o offset só é confirmado depois que o listener
+termina. Ao subir de novo, a mesma mensagem voltou com o mesmo offset. É at-least-once: não perde
+mensagem, mas pode duplicar. Por isso o consumidor precisa ser idempotente."
 
-**Outras formas de idempotência:** operação naturalmente idempotente (upsert), chave de dedup em Redis com TTL, tabela "inbox" relacional (a escolhida).
+**Chave, partição e ordem:** a chave `empresa_erp_evento` decide a partição (hash), e ordem só
+existe **dentro** da partição. Mesma chave = mesma partição = ordem por chave; chaves diferentes
+processam em paralelo. É o equivalente do FIFO da UP Vendas. Cuidado: dois eventos do mesmo
+produto podem ter chaves diferentes (empresas diferentes) -> a ordem do Kafka **não** protege o
+saldo; o lock no banco protege.
 
-**Dual write e outbox:** gravar no banco E publicar no Kafka em operações separadas pode divergir (dual write). O padrão é o **outbox**: gravar o evento numa tabela na mesma transação e um processo publicar no Kafka. No desenho atual o controller só escreve no Kafka e o consumidor só escreve no banco, então não há dual write.
+**Consumer group:** consumidores do mesmo grupo dividem as partições (escala horizontal até o
+número de partições); grupos diferentes leem o mesmo fluxo (ex.: um grupo de auditoria). Não é
+"um consumidor por chave". Com 5 pods e 3 partições, 3 consomem e 2 ficam ociosos.
 
-**Retry bloqueante x tópico de retry:** bloqueante (backoff no consumidor) preserva a ordem por chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. Na UP Vendas a ordem por chave era requisito.
+**Headers do Kafka (implementado):** a chave é ambígua quando um valor tem "_" (`empresa_A_ERP_EVENTO`).
+O producer manda `empresa`/`erp`/`evento` também como headers (`ProducerRecord`); o consumidor lê
+`record.headers()` e cai no `split("_", 3)` só quando não há headers (backlog antigo). A chave
+continua igual porque é ela que decide a partição. O recoverer da DLT preserva os headers
+originais; ao reprocessar da DLT, republique com eles (menos os `kafka_dlt-*`).
 
-**Mensagem envenenada (retry + DLQ + status 4, implementado):** "Uma mensagem que sempre falha não pode travar a partição para sempre nem ser descartada em silêncio. Configurei `DefaultErrorHandler` com `FixedBackOff` de 1 s e 2 retries — retry bloqueante, que preserva a ordem por chave mas paga head-of-line blocking. Esgotadas as tentativas, o `DeadLetterPublishingRecoverer` publica em `webhooks-dlt` com a mesma chave e headers de origem (tópico, partição, offset, exceção). O offset só é confirmado **depois** que a DLT aceita a mensagem (`commitRecovered`), então não há perda: no pior caso duplica na DLT. No banco, gravo status 4 com `tentativas` e a exceção em `response`, em uma transação `REQUIRES_NEW` — a transação original deu rollback e a linha não existe mais; além disso, gravar de dentro do `catch` daria deadlock no lock da unique `(partição, offset)`."
+**Retry bloqueante x tópico de retry:** bloqueante (backoff no consumidor) preserva a ordem por
+chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. Na UP Vendas a
+ordem por chave era requisito.
 
-**Por que a DLQ não é a solução final:** a mensagem na DLT ainda precisa de um caminho de reprocessamento (script/consumidor administrativo que reinsere no tópico principal depois da correção). A DLT é um "estacionamento com evidência", não um lixo. Além disso, mensagem inválida por regra de negócio deveria ser classificada como não-retentável (`addNotRetryableExceptions`) e ir direto para a DLT, em vez de gastar retries.
+**Mensagem envenenada (retry + DLQ + status 4, implementado):** "Uma mensagem que sempre falha
+não pode travar a partição para sempre nem ser descartada em silêncio. Configurei
+`DefaultErrorHandler` com `FixedBackOff` de 1 s e 2 retries — retry bloqueante, que preserva a
+ordem por chave mas paga head-of-line blocking. Esgotadas as tentativas, o
+`DeadLetterPublishingRecoverer` publica em `webhooks-dlt` com a mesma chave e headers de origem
+(tópico, partição, offset, exceção). O offset só é confirmado **depois** que a DLT aceita a
+mensagem (`commitRecovered`), então não há perda: no pior caso duplica na DLT. No banco, gravo
+status 4 com `tentativas` e a exceção em `response`, em uma transação `REQUIRES_NEW`."
 
-**Teste unitário com Mockito:** `@Mock KafkaTemplate`, `verify(kafka).send("webhooks", "empresaX_PROTHEUS_VENDAS", body)`; assinatura inválida: 401 e `verifyNoInteractions(kafka)`. Limitação: o teste usa o próprio `hmacSha256` do código; um teste mais forte compara com um valor gerado por fora (`openssl`).
+**Por que a DLQ não é a solução final:** a mensagem na DLT ainda precisa de um caminho de
+reprocessamento (aqui: `POST /api/dlt/{particao}-{offset}/reprocessar`). A DLT é um
+"estacionamento com evidência", não um lixo.
 
-**SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; `INSERT ... ON CONFLICT ... RETURNING`; `INSERT ... ON CONFLICT ... DO UPDATE` (acumulando `tentativas` no status 4); `EXISTS`; constraint `CHECK`.
+**Não-retentável (implementado):** payload inválido não melhora com retry. `addNotRetryableExceptions`
+manda direto para a DLT (1 execução, `tentativas = 1`) em vez de gastar os ~2 s de backoff. A
+mensagem fica auditável e volta pelo reprocessamento depois da correção (ex.: cadastrar o produto).
 
-## GCP (mapeado para este projeto)
+**Custo medido de mensagem envenenada:** com `FixedBackOff(1000, 2)`, cada falha custa ~2,3 s de
+partição parada (2 backoffs + DLT + status 4 em `REQUIRES_NEW`). Backlog de 966 eventos com 36% de
+falha levou 13 min (~1,2 msg/s) — a conta `348 × 2,3 s ≈ 13 min` fecha. É o argumento honesto
+contra retry bloqueante e a razão de existir a DLT.
 
-**Pub/Sub x Kafka, em uma frase:** "Mesmo problema, modelos diferentes: o Kafka me dá controle posicional (offset por partição) e ordem por partição ao custo de operar o cluster; o Pub/Sub me dá ack individual por mensagem e escala automática ao custo de perder controle posicional. Os dois exigem consumidor idempotente."
+**LAG:** `log-end-offset − offset commitado`. `CURRENT-OFFSET` no `kafka-consumer-groups --describe`
+é o **próximo** offset a ler. `records-lag-max` do cliente congela quando o consumidor está no
+backoff/rebalance; a verdade está no broker (`AdminClient`).
+
+---
+
+# Parte 3 — Idempotência e eventos de domínio
+
+**Dois tipos de duplicata:** (1) reentrega técnica do Kafka -> mesma partição + mesmo offset ->
+`UNIQUE` + `ON CONFLICT DO NOTHING`; (2) duplicado de negócio (ERP reenvia o mesmo evento) ->
+offsets diferentes -> `hash_body` + status 3 -> grava como status 5. Só conta como duplicado se o
+anterior teve sucesso.
+
+**Outras formas de idempotência:** operação naturalmente idempotente (upsert), chave de dedup em
+Redis com TTL, tabela "inbox" relacional (a escolhida).
+
+**Duplicado de negócio no domínio (implementado):** a dedup por hash só pega body idêntico. Para
+VENDAS, o número do pedido é a chave de negócio: o handler checa antes de escrever e lança
+`EventoDuplicadoException`; o processador grava status 5 e não retenta. A unique
+`(empresa_id, numero)` é a defesa final na corrida (aí o retry do Kafka reencontra a checagem).
+
+**Handler de evento (implementado):** `ProcessadorEvento` (interface) + `DespachanteEventos`
+(mapa código -> bean). Evento sem handler não é erro: response "sem regra de dominio", status 3.
+Extensível para novos eventos sem tocar no processador.
+
+**Dual write e outbox:** gravar no banco E publicar no Kafka em operações separadas pode divergir.
+O padrão é o **outbox**: gravar o evento numa tabela na mesma transação e um processo publicar no
+Kafka. No desenho atual o controller só escreve no Kafka e o consumidor só escreve no banco,
+então não há dual write.
+
+**Estoque: saldo materializado x ledger:** `estoque.quantidade` é o saldo atual (leitura rápida,
+atualizado sob lock); `movimentacao_estoque` é o histórico imutável (cada linha explica a mudança
+com saldo anterior -> novo). O ledger é a fonte auditável; o saldo é um cache consistente mantido
+na mesma transação. Reconciliação: última movimentação x saldo (SQL em `COMANDOS.md`).
+
+**Lock pessimista x ordem por chave:** a ordem do Kafka garante sequência por chave, mas dois
+eventos do mesmo produto podem vir de chaves diferentes. `SELECT ... FOR UPDATE` na linha de
+`estoque` serializa; o ledger e o saldo mudam na mesma transação. Multi-item: travar sempre na
+mesma ordem (`produto_id`) para evitar deadlock.
+
+**Regra dependente de outra tabela:** não existe `CHECK (quantidade >= 0)` em `estoque` porque a
+regra depende de `empresa.permitir_estoque_negativo`; validação no handler, dentro da transação.
+
+---
+
+# Parte 4 — PostgreSQL e transações
+
+**SQL avançado já usado:** índice parcial `WHERE status IN (1, 4)`; índice *covering* com
+`INCLUDE`; `INSERT ... ON CONFLICT ... RETURNING`; `ON CONFLICT DO UPDATE` (acumulando
+`tentativas`); `EXISTS`; `CHECK`; `FOR UPDATE`; `FOR UPDATE SKIP LOCKED`; CTE + `FILTER`;
+window function x `DISTINCT ON`; `EXPLAIN (ANALYZE, BUFFERS)` com Seq/Index/Index Only Scan;
+`VACUUM`/visibility map.
+
+**Transação pelo proxy do Spring (provado por teste):** a auto-invocação não passa pelo proxy
+(`REQUIRES_NEW` é ignorado); a chamada de outro bean suspende a transação de fora; exceção
+*checked* comita sem `rollbackFor`. É a explicação de por que o status 4 é gravado em bean
+separado.
+
+**Por que `REQUIRES_NEW` no status 4:** a transação do processador deu rollback e a linha não
+existe mais; além disso, gravar de dentro do `catch` manteria o lock da unique
+`(partição, offset)` e o INSERT da transação nova travaria em deadlock.
+
+**Erro de statement aborta a transação:** no Postgres, depois de uma violação (unique, FK) a
+transação inteira fica abortada até rollback. Não dá para capturar `DuplicateKeyException` e
+continuar usando a mesma transação: é por isso que a corrida de pedido duplicado é resolvida pelo
+retry do Kafka, não por um `catch` local.
+
+**Constraints como documentação executável:** unique `(kafka_particao, kafka_offset)` (reentrega),
+`(empresa_id, numero)` (pedido), `(webhook_id, produto_id, deposito_id)` (movimento duplicado),
+índice parcial de `codbarras` (só quando não nulo), `CHECK` de saldo do ledger.
+
+**Gestão de conexões:** Hikari segura 10 por app; o compose tem `max_connections=30`. Duas apps no
+ar + suíte de testes estoura "too many clients already".
+
+---
+
+# Parte 5 — Schema versionado: Flyway
+
+**Como funciona:** cada alteração vira um arquivo imutável `V<n>__descricao.sql`; o Flyway guarda
+em `flyway_schema_history` o que aplicou (versão + checksum) e executa só o que falta, em ordem,
+em transação. Regra de ouro: **nunca editar migração aplicada** (checksum muda e ele recusa);
+correção é migração nova.
+
+**Banco que já existia:** `baseline-on-migrate=true` + `baseline-version=1` marcam a V1 como
+aplicada sem reexecutar o passado; a V2 em diante roda normal. Banco vazio: V1, V2... na ordem.
+
+**Neste projeto:** `V1` documenta o schema antigo (`webhook` + `cliente`); `V2` cria o modelo ERP
+(empresa/erp/evento/usuario/deposito/produto/estoque/movimentacao) com backfill e seeds; `V3`
+adiciona `pedido`/`item_pedido`. `db/init` saiu do repo e do compose.
+
+**Janela de indisponibilidade x expand/contract:** uma migração que remove coluna usada pelo pod
+antigo exige parar a versão antiga antes. Alternativa avançada: expand/contract em duas
+migrações (V2 adiciona, V3 remove depois do deploy). Neste projeto o pod antigo estava parado.
+
+**Spring Boot 4 modularizou o Flyway:** só `flyway-core` no classpath não liga a
+auto-configuração (nada migra e o teste passa sem migrar!). Precisa de
+`spring-boot-starter-flyway` (+ `flyway-database-postgresql`). Lição: teste verde não prova que a
+migração rodou; confira `flyway_schema_history`.
+
+---
+
+# Parte 6 — Segurança
+
+**Segredo HMAC x senha (contraste central):**
+- **Senha** -> hash de mão única (BCrypt: salt embutido + custo ajustável). Vazamento do banco não
+  expõe a senha; a mesma senha gera hashes diferentes; `matches` recalcula com o mesmo salt.
+- **Segredo HMAC** -> reversível (a aplicação precisa do valor original para calcular a
+  assinatura). Vai para cofre/KMS, **nunca** para hash.
+
+**Assinatura HMAC:** `HMAC-SHA256(segredo, body)` em hex; o receptor recalcula e compara com
+`MessageDigest.isEqual` (tempo constante, não vaza prefixo). Ela prova que o cliente conhece o
+segredo compartilhado, sem trafegar o segredo.
+
+**Segredo por cliente:** o cliente cadastrado tem segredo próprio (precedência); sem cadastro,
+vale o global enquanto `webhook.exigir-cliente=false`; modo estrito = 401.
+
+**Console não pode assinar:** o segredo do cliente é mascarado na API de propósito. O console
+chama `POST /api/webhooks` (autenticado) e a **API** assina no servidor. O mesmo vale para o
+simulador de carga, que usa o `ServicoRecebimento` em vez de HTTP para si mesmo.
+
+**Padrão de API key:** segredo mostrado **uma vez** na criação/rotação; listagens só mascaradas
+(`se****to`). Se perdeu, rotaciona.
+
+**Usuários:** tabela `usuario` com hash BCrypt; `UserDetailsService` lê do banco; desativado vira
+`disabled` (o Spring recusa o login). Seed só com a tabela vazia, senha de env, hash em runtime.
+
+**HTTP Basic sem TLS** só serve para estudo local: em produção HTTPS + cofre/KMS.
+
+**Validação de entrada:** records com Bean Validation na borda da API (`@NotBlank`, `@Size`...);
+payload de evento validado no handler (vira erro de negócio, não 500).
+
+---
+
+# Parte 7 — Spring Boot a fundo
+
+**`@ConfigurationProperties` (record validado) x `@Value`:** binding tipado e imutável, relaxed
+binding (`WEBHOOK_RETRY_MAX_TENTATIVAS` -> `retry.max-tentativas`) e config inválida derruba o
+**boot**, não o processamento. `@Value` só para valor solto/SpEL. `@Valid` no record aninhado é
+obrigatório (sem ele os `@Min` de dentro são ignorados).
+
+**Actuator/health:** `/actuator/health` fica UP mesmo com o broker parado — o Spring Boot **não
+tem** `KafkaHealthIndicator` (conferido nos jars). Consumidor se monitora por LAG, DLT, status 4 e
+taxa de erro. `show-details` só no perfil local (expõe topologia).
+
+**Jackson 3:** no Spring Boot 4 o runtime usa `tools.jackson.databind.ObjectMapper`
+(`com.fasterxml.jackson` só em teste). Importar o pacote antigo compila nos testes e quebra em
+runtime. Payload dos handlers é lido pelo modelo de árvore (`JsonNode.path/asString/decimalValue`).
+
+**Testes:** JUnit 5 + Mockito para regra com banco mockado; `@SpringBootTest` com Postgres real
+para SQL/transação/lock (mock não pega erro de SQL!); `streamlit.testing.v1.AppTest` para o
+console. Limite do mock é documentado em cada teste.
+
+**Limitação conhecida:** `@SpringBootTest` não é transacional; teste que comita precisa limpar em
+`@BeforeEach` e `@AfterEach`.
+
+---
+
+# Parte 8 — Observabilidade / Datadog
+
+**Encanamento:** app -> `/actuator/prometheus` (OpenMetrics, via `micrometer-registry-prometheus`)
+-> coletor -> painel. No Datadog: `micrometer-registry-datadog` -> Agent (DogStatsD) -> Datadog. O
+Agent é quem fala com a internet; a aplicação nunca precisa de saída externa.
+
+**Quatro pilares:** métricas (números no tempo), logs (texto estruturado, caro em volume),
+APM/traces (`-javaagent` instrumenta HTTP/JDBC/Kafka sem código), monitores (regra sobre
+métrica/log). `trace_id` no MDC liga log a trace.
+
+**O que monitorar aqui, em ordem:** LAG por partição; taxa de status 4 por empresa; tamanho e
+crescimento da DLT (incidente silencioso); p99 do processamento (estoura `max.poll.interval.ms`
+-> rebalance); taxa de rebalance; taxa de status 5. *"Health UP não é negócio saudável."*
+
+**Infra x negócio:** Micrometer já publica do cliente Kafka (`records.lag`, rebalance, latência
+HTTP). O que **só a aplicação sabe** é `webhook.eventos{resultado="sucesso|duplicado|falha|reentrega"}`
+— incrementado **depois do commit** (dentro da transação contaria rollback).
+
+**Counter x gauge x tag:** counter cumulativo (painel deriva Δ/Δt); gauge instantâneo (LAG,
+memória); cada tag vira série cobrada — `resultado`/`status` sim, `empresa` não.
+
+**LAG no broker:** `records-lag-max` é atualizado no fetch e **congela** no backoff/rebalance; a
+verdade é `log-end-offset − offset commitado` via `AdminClient` (`webhook.lag.broker{partition}`).
+*"Se o lag do broker sobe e o do cliente está reto, o consumidor está travado, não a fila vazia."*
+
+**Consistência counter x gauge:** counter diz o que a app **contou**; `webhook.status{status}` diz
+o que o **banco tem** (`GROUP BY status` a cada 5 s). Na mesma unidade (Δ/Δt) devem andar colados;
+divergência é bug de instrumentação/commit. Amostragem diferente (2 s x 5 s) faz as taxas
+instantâneas divergirem: compare média móvel.
+
+**Convenção de nome:** `_total` é reservado a counter no OpenMetrics. Gauge
+`webhook.lag.broker.total` foi exportado como `webhook_lag_broker` e colidiu com o gauge por
+partição (séries sumiram do endpoint). Nomear `webhook.lag.broker.mensagens` resolveu. *"A
+métrica não aparecia porque o nome colidia; olhei a exposição do endpoint, não o código."*
+
+**Janela de painel:** janela fixa esconde teste pequeno depois de pico grande; usar janela em
+segundos + **marco de cenário** (`app-cenario.marco`), a mesma ideia de *deploy marker*/anotação.
+
+---
+
+# Parte 9 — GCP (mapeado para este projeto)
+
+**Pub/Sub x Kafka, em uma frase:** "Mesmo problema, modelos diferentes: o Kafka me dá controle
+posicional (offset por partição) e ordem por partição ao custo de operar o cluster; o Pub/Sub me
+dá ack individual por mensagem e escala automática ao custo de perder controle posicional. Os dois
+exigem consumidor idempotente."
 
 | | Kafka (aqui) | Pub/Sub |
 |---|---|---|
@@ -69,38 +319,111 @@ Conceitos: tópico/partição ≈ chave composta; offset por consumer group x st
 | DLQ | `DeadLetterPublishingRecoverer` + `commitRecovered` | dead letter topic na subscription (`maxDeliveryAttempts`) |
 | Métrica de atraso | LAG | `num_undelivered_messages`, `oldest_unacked_message_age` |
 
-**Idempotência migrando para Pub/Sub:** `messageId` cobre **reentrega** (mesmo ID quando o Pub/Sub reenvia), então `UNIQUE (message_id)` + `ON CONFLICT DO NOTHING` substitui `UNIQUE (partição, offset)`. Mas **duplicata de publicação gera `messageId` diferente** (publisher republicou após perder a confirmação) — logo a segunda camada (`hash_body` + status 3 -> 5) continua necessária. Mesma separação de "duplicata técnica x duplicata de negócio".
+**Idempotência migrando para Pub/Sub:** `messageId` cobre **reentrega** (mesmo ID quando o
+Pub/Sub reenvia), então `UNIQUE (message_id)` + `ON CONFLICT DO NOTHING` substitui
+`UNIQUE (partição, offset)`. Mas **duplicata de publicação gera `messageId` diferente** (publisher
+republicou após perder a confirmação) — a segunda camada (`hash_body` + status 3 -> 5) continua
+necessária. Mesma separação "duplicata técnica x de negócio".
 
-**Dataflow (Beam):** é processamento de fluxo, não fila. `Pipeline -> PCollection -> PTransform`; o mesmo código roda batch (bounded) e streaming (unbounded) trocando o source; autoscaling de workers. Evento atrasado é tratado com **windowing por event time** + **`withAllowedLateness` e trigger** — sem lateness o dado atrasado é descartado na janela fechada. Beam deduplica por `messageId` ao ler Pub/Sub (via `PubsubIO`), mas sem garantia de janela ilimitada. Só vale a pena quando a necessidade é agregação com janela de tempo, join de fluxos ou reprocessamento histórico.
+**Dataflow (Beam):** é processamento de fluxo, não fila. `Pipeline -> PCollection -> PTransform`;
+o mesmo código roda batch (bounded) e streaming (unbounded) trocando o source; autoscaling de
+workers. Evento atrasado: **windowing por event time** + `withAllowedLateness` e trigger (sem
+lateness o dado atrasado é descartado na janela fechada). Beam deduplica por `messageId` ao ler
+Pub/Sub (`PubsubIO`), mas sem garantia de janela ilimitada. Vale a pena com agregação por janela,
+join de fluxos ou reprocessamento histórico.
 
-**Spanner:** o diferencial é o **TrueTime** -> *external consistency* (serializável global) entre regiões. `PRIMARY KEY` obrigatória, interleaving de tabela filha (não resolve hotspot), leituras `strong`/`stale`/`read-only` (snapshot sem lock). **Risco:** chave monotônica (`BIGSERIAL`, timestamp) concentra as escritas na última faixa de chave = hotspot — o mesmo fenômeno da partição quente no Kafka (aqui a partição 1 ficou com 0 mensagens e a 0 com 62). **Mitigação:** prefixo de hash/shard (`empresa_id` + hash, ou sequence `BIT_REVERSED_POSITIVE`), pagando com índice secundário para busca por `id`. Para domínio single-region e volume moderado, Postgres resolve — só troco com requisito concreto.
+**Spanner:** o diferencial é o **TrueTime** -> *external consistency* (serializável global) entre
+regiões. `PRIMARY KEY` obrigatória, interleaving de tabela filha (não resolve hotspot), leituras
+`strong`/`stale`/`read-only` (snapshot sem lock). **Risco:** chave monotônica (`BIGSERIAL`,
+timestamp) concentra escritas na última faixa = hotspot — o mesmo fenômeno da partição quente no
+Kafka (aqui a partição 1 ficou com 0 mensagens e a 0 com 62). **Mitigação:** prefixo de hash/shard
+(`empresa_id` + hash, ou sequence `BIT_REVERSED_POSITIVE`), pagando com índice secundário para
+busca por `id`. Domínio single-region e volume moderado: Postgres resolve.
 
-## Datadog / observabilidade (praticado)
+---
 
-**Encanamento:** app -> `/actuator/prometheus` (OpenMetrics, via `micrometer-registry-prometheus`) -> coletor -> painel. No Datadog: `micrometer-registry-datadog` -> Agent (DogStatsD) -> Datadog. O Agent é quem fala com a internet; a aplicação nunca precisa de saída externa.
+# Parte 10 — Kubernetes e Docker (praticado no k3d)
 
-**Quatro pilares:** métricas (números no tempo), logs (texto estruturado, caro em volume), APM/traces (`-javaagent` instrumenta HTTP/JDBC/Kafka sem código), monitores (regra sobre métrica/log). `trace_id` no MDC é o que liga log a trace.
+**O que está no cluster:** Deployment (imagem do commit, `requests` de CPU sem `limits`, limite de
+memória, `securityContext`), Service ClusterIP, ConfigMap, Secret, HPA 1–5, probes
+startup/liveness/readiness, shutdown gracioso.
 
-**O que monitorar aqui, em ordem:** LAG por partição (consumidor travado/lento); taxa de status 4 por empresa (falha de negócio); tamanho e crescimento da DLT (incidente silencioso: nada falha e o evento morreu); p99 do processamento (estoura `max.poll.interval.ms` -> rebalance); taxa de rebalance; taxa de status 5 (duplicata). "Health UP não é negócio saudável": consumidor em retry com LAG crescendo é readiness UP e negócio degradado.
+**Probes separadas:** `startup` dá até 60 s para a JVM subir sem o liveness matar; `liveness`
+reinicia se travar e **não** olha dependência externa (senão Kafka fora derruba todos os pods);
+`readiness` tira do Service sem matar. Nenhuma detecta Kafka/Postgres: consumidor se monitora por
+LAG e status.
 
-**Métricas de infraestrutura x de negócio:** Micrometer já publica as do cliente Kafka (`kafka.consumer.fetch.manager.records.lag`, rebalance, latência HTTP por `uri` template). O que **só a aplicação sabe** é `webhook.eventos{resultado="sucesso|duplicado|falha|reentrega"}` — counter incrementado **depois do commit** (dentro da transação contaria evento que sofreu rollback).
+**Shutdown gracioso:** `server.shutdown: graceful` + `timeout-per-shutdown-phase: 25s` +
+`preStop: sleep 5` + `terminationGracePeriodSeconds: 40`. No SIGTERM o Spring para de aceitar
+requests, o listener termina a mensagem corrente e sai do grupo antes do kill; o `preStop` cobre
+a janela em que o pod saiu do endpoints mas o kube-proxy ainda roteia. Sem isso, cada rolling
+update dispara rebalance e reprocessa mensagens em voo (o preço do at-least-once).
 
-**Counter x gauge x tag:** counter é cumulativo (painel deriva `Δ/Δt`); gauge é instantâneo (LAG, memória); tag é dimensão e cada combinação vira série cobrada — por isso `resultado`/`status` sim, `empresa` não (empresa vai para log/dashboard de negócio).
+**HPA:** escala por CPU (request é a base do percentual). `maxReplicas: 5` com 3 partições é de
+propósito: mostra o teto do consumidor Kafka (no máximo uma partição por instância; pods 4 e 5
+sobem por CPU e ficam ociosos). `metrics-server` no k3d precisa de `--kubelet-insecure-tls`.
 
-**Prática feita:** simulador com HMAC em Python (`scripts/simular-carga.py`: taxa, threads, % duplicado, % falha) e painel Streamlit (`scripts/painel.py`) lendo o endpoint a cada 2 s. Carga de 15 req/s com 10% de falha mostrou `eventos/s 7.8` e `falhas/min 39` — e cada falha bloqueia a partição ~3 s (head-of-line blocking do retry bloqueante, agora visível em número). Medição de capacidade: o consumidor acompanha ~200 req/s; a partir de ~600 req/s (16 threads) o LAG cresce e drena quando a carga para. Cenários guiados em `scripts/cenarios.sh`.
+**Imagem:** multi-stage (Maven resolve fora, Docker só empacota o jar em camadas: dependencies
+muda raro, application a cada commit), usuário não-root. Tag = commit curto, não `latest`
+(`kubectl describe` conta qual versão roda; rollback = trocar tag). `imagePullPolicy:
+IfNotPresent` + mesma tag = pod roda imagem velha (reimporte e recrie o pod).
 
-**Leitura de painel (erro comum):** janela fixa com escala variável esconde um teste pequeno depois de um pico grande — 600 req/s achata 6 eventos. O que se faz no mercado: recortar a janela para o período do incidente e anotar o evento (deploy marker). Aqui: janela em segundos + `app-cenario.marco`, que zera o histórico a cada cenário. E lembrar: `TRUNCATE` no banco não zera counter do Micrometer — métrica não volta atrás, banco sim.
+**Docker:** volumes nomeados (Postgres mantém dados entre `up/down`), `down -v` apaga; limites de
+memória (`mem_limit`) para caber em 8 GB; `exec -T` para heredoc/pipe.
 
-**LAG do cliente não serve para diagnosticar consumidor travado:** `records-lag-max` é calculado **durante o fetch**. Consumidor preso no backoff do retry (ou em rebalance, ou com `poll` lento) não faz fetch e o gauge **congela no último valor** — exatamente no momento em que o LAG importa. A verdade é `log-end-offset − offset commitado`, lida no **broker** (`AdminClient.listOffsets` + `listConsumerGroupOffsets`, aqui em `MetricasKafka`, gauge `webhook.lag.broker{partition}` + `webhook_lag_broker_mensagens`). É o que a integração de Kafka do Datadog faz por baixo. Frase pronta: *"se o lag do broker sobe e o do cliente está reto, o consumidor está travado, não a fila vazia"*.
+---
 
-**Consistência counter x gauge:** o counter (`webhook.eventos{resultado}`) diz o que a aplicação **contou**; o gauge `webhook.status{status}` diz o que o **banco tem** (`GROUP BY status` a cada 5 s). O painel plota os dois na mesma unidade (Δ/Δt) e eles devem andar colados: counter de falha 34 = 34 linhas status 4 = 34 mensagens na DLT (medido no cenário 4). Divergência é bug de instrumentação ou de commit — é a checagem que pega "métrica registrada dentro da transação que sofreu rollback". Detalhe que engana: o counter é raspado a cada 2 s e o gauge só muda a cada 5 s, então as taxas **instantâneas** divergem por amostragem; compare média móvel, não ponto a ponto.
+# Parte 11 — CI/CD
 
-**Nome de métrica tem convenção:** no OpenMetrics `_total` é **reservado a counter**. Um gauge chamado `webhook.lag.broker.total` é exportado como `webhook_lag_broker` (Micrometer remove o sufixo), colidindo com o gauge por partição — resultado: as séries por partição **sumiam** do `/actuator/prometheus` e o painel lia zero. Nomear `webhook.lag.broker.mensagens` resolveu. Vale como história de debugging: *"a métrica não aparecia porque o nome colidia; olhei a exposição do endpoint, não o código"*.
+**Jenkins (praticado):** pipeline declarativo com stages `Testes` -> `Pacote` -> `Imagem Docker`
+-> `Deploy no k3d` -> `Smoke test`. `DEPLOY` como parâmetro (build sempre roda; publicar é sob
+demanda), `disableConcurrentBuilds`, `junit` publicando o relatório mesmo com falha, tag =
+commit curto, `rollout status` falha o build se o pod não subir, smoke test via `port-forward`
+(Service ClusterIP não tem IP público).
 
-**Custo de mensagem envenenada, medido:** com retry bloqueante (`FixedBackOff(1000, 2)`), cada evento que falha custa **~2,3 s** de partição parada (2 backoffs + DLT + status 4 em `REQUIRES_NEW`). Um backlog de 966 eventos com 36% de falha levou **13 min** (~1,2 msg/s) — a conta `348 × 2,3 s ≈ 13 min` fecha. Consequência de desenho: com uma chave quente, toda a fila daquela chave espera; com 3 partições, as outras duas seguem. É o argumento honesto contra retry bloqueante — e a razão de existir a DLT. Também é o at-least-once aparecendo: app parada com LAG > 0 = ao subir, reprocessa (idempotência cobre).
+**Por que CI e não só comandos na mão:** a ordem vira código e falha cedo: se o teste quebra,
+nada é publicado. É a mesma sequência que já rodávamos manualmente.
 
-## Ainda a preparar (itens 4 e 5 do plano)
-- ~~SQL complexo~~, ~~Spring Boot~~, ~~GCP~~ e ~~Datadog~~: feitos e registrados acima.
-- Kubernetes: Deployment, Service, probes (liveness/readiness), HPA, ConfigMap/Secret; como o consumer group escala com réplicas até o nº de partições.
-- CI/CD: Jenkins (pipeline), Bitbucket, Spinnaker (deploy), Docker.
-- Playbook final de perguntas e respostas.
+**Bitbucket Pipelines:** equivalente em YAML (`ci/bitbucket-pipelines.yml`) — imagem Docker,
+steps, serviços (docker), branches. O conceito é o mesmo: pipeline como código no repositório.
+
+**Spinnaker:** orquestração de **deploy** (não de build): pipelines multi-conta/multi-cluster,
+canário (10% -> análise -> 100%), rollback, aprovação manual, integração com Jenkins como gatilho.
+Jenkins = build/test/artefato; Spinnaker = promoção do artefato entre ambientes com segurança.
+
+**Boa prática de tag:** artefato imutável por commit. `latest` esconde a versão e engana o
+`IfNotPresent`.
+
+---
+
+# Playbook relâmpago (pergunta -> resposta em uma frase)
+
+- **Kafka garante exactly-once?** Não: entrega at-least-once (ou at-most-once); efeito exactly-once se constrói com consumidor idempotente.
+- **O que decide a partição?** A chave da mensagem; mesma chave = mesma partição = ordem.
+- **Ordem global?** Só por partição; para ordem global seria 1 partição (perde paralelismo).
+- **O que é LAG?** Fim do log menos o offset commitado do grupo.
+- **Reentrega técnica x duplicata de negócio?** Mesma posição no Kafka x mesmo evento reenviado pelo ERP com offset novo.
+- **Por que unique (partição, offset)?** É a identidade técnica da mensagem; reentrega não cria linha.
+- **Por que hash_body + status 3?** Identifica o mesmo conteúdo de negócio; só deduplica se o anterior deu sucesso.
+- **Por que status 5 e não DELETE?** Auditoria: nada é apagado; o reenvio fica registrado como duplicado.
+- **Por que retry bloqueante?** Preserva a ordem por chave; o custo é head-of-line blocking.
+- **Por que DLT?** Não travar a partição para sempre nem descartar em silêncio; evidência para reprocessar.
+- **Por que commitRecovered?** Confirmar o offset só depois que a DLT aceitou; senão a recuperação repete.
+- **Por que REQUIRES_NEW no status 4?** A transação original morreu no rollback; e o lock da unique travaria o INSERT novo.
+- **Por que não capturar a unique e continuar?** No Postgres o erro aborta a transação.
+- **Por que saldo + ledger?** Saldo é cache rápido; ledger é a verdade auditável; reconciliar SUM x saldo.
+- **Por que FOR UPDATE se o Kafka tem ordem?** Ordem é por chave; mesmo produto pode vir de chaves diferentes.
+- **Por que ordem de produto_id no multi-item?** Evitar deadlock entre eventos concorrentes.
+- **Por que CHECK não protege saldo negativo?** A regra depende da flag de outra tabela: valida no handler.
+- **Por que Flyway?** Schema versionado e imutável; banco antigo usa baseline; correção é V(n+1).
+- **Por que baseline-on-migrate?** Marcar a V1 como aplicada num banco que já existia, sem reexecutar.
+- **Por que HMAC não pode virar hash?** A aplicação precisa do segredo original para assinar; senha nunca precisa voltar.
+- **Por que BCrypt?** Salt + custo: força bruta caro e hashes diferentes para a mesma senha.
+- **Por que o console não assina o webhook?** Não conhece o segredo do cliente (mascarado de propósito); a API assina.
+- **Por que headers além da chave?** `split("_")` quebra com "_" no nome; header carrega o valor exato.
+- **Por que porta-forward no smoke test?** Service ClusterIP só é acessível dentro do cluster.
+- **Por que tag de commit?** Correlaciona pod e commit; `latest` esconde versão.
+- **Por que HPA 5 com 3 partições?** Mostrar o teto do consumidor Kafka (sobra pod ocioso).
+- **Health UP e negócio degradado?** Health não olha Kafka; olhe LAG, DLT e status 4.
+- **Counter x gauge?** Acumulado (Δ/Δt no painel) x instantâneo (LAG, status por 5 s).
+- **Por que não tag empresa na métrica?** Cardinalidade: cada combinação vira série cobrada.

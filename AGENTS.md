@@ -49,6 +49,8 @@ webhooks/
     │   ├── IdentificacaoEvento.java  (empresa/erp/evento dos headers, fallback para a chave)
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
+    │   ├── DespachanteEventos.java   (roteia o evento para o handler pelo código)
+    │   ├── ProcessadorEstoque.java   (handler ESTOQUE: lock, ledger, saldo, flag de negativo)
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
     │   ├── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)

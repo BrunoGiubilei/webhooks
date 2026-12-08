@@ -20,7 +20,9 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from plataforma import comum  # noqa: E402
-from plataforma.paginas import cadastros, clientes, dados, dlt, eventos, inicio  # noqa: E402
+from plataforma.paginas import (  # noqa: E402
+    cadastros, clientes, dados, dlt, estoque, eventos, inicio, produtos,
+)
 
 RAIZ = SCRIPTS.parent
 
@@ -60,6 +62,7 @@ secoes = {
         st.Page(eventos.render, title="Gerar eventos", icon="📤", url_path="eventos"),
         st.Page(dados.render, title="Eventos recebidos", icon="🗄️", url_path="dados"),
         st.Page(dlt.render, title="DLT", icon="♻️", url_path="dlt"),
+        st.Page(estoque.render, title="Estoque", icon="📦", url_path="estoque"),
     ],
     "Observabilidade": [
         st.Page(RAIZ / "scripts" / "painel.py", title="Métricas", icon="📈", url_path="metricas"),
@@ -68,6 +71,7 @@ secoes = {
 if "ADMIN" in perfis:
     secoes["Administração"] = [
         st.Page(cadastros.render, title="Cadastros", icon="🗂️", url_path="cadastros"),
+        st.Page(produtos.render, title="Produtos", icon="🏷️", url_path="produtos"),
         st.Page(clientes.render, title="Clientes", icon="🔑", url_path="clientes"),
     ]
 

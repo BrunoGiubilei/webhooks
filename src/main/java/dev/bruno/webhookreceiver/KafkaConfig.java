@@ -44,7 +44,11 @@ class KafkaConfig {
         // recuperação é refeita — prefiro duplicar na DLT a perder o evento.
         ConsumerRecordRecoverer registraEApublica = (registro, ex) -> {
             publicadorDlt.accept(registro, ex);
-            registrador.registrar(registro, (int) tentativas + 1, ex);
+            // Nao-retentavel falhou so 1 vez; o resto gastou retry + a inicial.
+            boolean naoRetentavel = ex instanceof PayloadInvalidoException
+                    || ex.getCause() instanceof PayloadInvalidoException;
+            int execucoes = naoRetentavel ? 1 : (int) tentativas + 1;
+            registrador.registrar(registro, execucoes, ex);
             // registrar() é REQUIRES_NEW: ao retornar, a transação já comitou.
             metricas.registrar(ResultadoWebhook.FALHA);
         };
@@ -52,6 +56,8 @@ class KafkaConfig {
         var handler = new DefaultErrorHandler(registraEApublica, new FixedBackOff(intervalo, tentativas));
         // Default é false: sem isto o offset não é confirmado e o evento voltaria para sempre.
         handler.setCommitRecovered(true);
+        // Payload invalido nao melhora com retry: vai direto para a DLT (1 tentativa).
+        handler.addNotRetryableExceptions(PayloadInvalidoException.class);
         handler.setRetryListeners((registro, ex, n) -> {
             Throwable causa = ex.getCause() != null ? ex.getCause() : ex;
             System.out.printf("tentativa %d falhou: chave=%s partição=%d offset=%d erro=%s%n",

@@ -13,9 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 class ProcessadorWebhook {
 
     private final JdbcTemplate jdbc;
+    private final DespachanteEventos despachante;
 
-    ProcessadorWebhook(JdbcTemplate jdbc) {
+    ProcessadorWebhook(JdbcTemplate jdbc, DespachanteEventos despachante) {
         this.jdbc = jdbc;
+        this.despachante = despachante;
     }
 
     /**
@@ -67,11 +69,15 @@ class ProcessadorWebhook {
             return ResultadoWebhook.DUPLICADO;
         }
 
-        // Aqui entraria o trabalho real (chamar o ERP, etc.). Por enquanto, simulado.
+        // Aqui entra o efeito de dominio do evento (ESTOQUE movimenta saldo...).
+        // Evento sem handler devolve "sem regra de dominio" e nao vai para a DLT.
+        String response = despachante.processar(
+                new ContextoEvento(empresa, erp, evento, inseridos.get(0)), body);
+
         jdbc.update("""
-                UPDATE webhook SET status = 3, response = 'ok', atualizado_em = now()
+                UPDATE webhook SET status = 3, response = ?, atualizado_em = now()
                 WHERE id = ?
-                """, inseridos.get(0));
+                """, response, inseridos.get(0));
         return ResultadoWebhook.SUCESSO;
     }
 

@@ -168,6 +168,9 @@ docker compose exec postgres psql -U webhooks -d webhooks            # interativ
 docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT status, count(*) FROM webhook GROUP BY status ORDER BY status'
 docker compose exec -T postgres psql -U webhooks -d webhooks -c 'TRUNCATE webhook'
 docker compose exec -T postgres psql -U webhooks -d webhooks -c '\d webhook'
+
+# reconciliacao do estoque: saldo materializado x saldo da ultima movimentacao
+docker compose exec -T postgres psql -U webhooks -d webhooks -c "SELECT s.produto_id, s.deposito_id, s.quantidade, m.saldo_novo FROM estoque s LEFT JOIN LATERAL (SELECT saldo_novo FROM movimentacao_estoque WHERE produto_id=s.produto_id AND deposito_id=s.deposito_id ORDER BY id DESC LIMIT 1) m ON true WHERE s.quantidade <> COALESCE(m.saldo_novo, 0)"
 ```
 
 ## Assinatura HMAC manual (para curl)
@@ -327,9 +330,18 @@ curl -s $AUTH -X PUT localhost:8080/api/cadastros/eventos/5 -H 'Content-Type: ap
   -d '{"codigo":"DEVOLUCAO","nome":"Devolucao","descricao":"","ativo":false}'   # some do seletor
 curl -s $AUTH -X POST localhost:8080/api/cadastros/depositos -H 'Content-Type: application/json' \
   -d '{"empresaId":1,"codigo":"02","nome":"Secundario","ativo":true}'
+
+# estoque: produto + evento ESTOQUE (a API assina) + consultas
+curl -s $AUTH -X POST localhost:8080/api/produtos -H 'Content-Type: application/json' \
+  -d '{"empresaId":1,"sku":"QM-500","codbarras":"7891234567890","nome":"Queijo Minas 500g"}'
+curl -s $AUTH 'localhost:8080/api/produtos?empresaId=1'
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\",\"deposito\":\"01\",\"tipo\":\"ENTRADA\",\"quantidade\":12}"}'
+curl -s $AUTH localhost:8080/api/estoque
+curl -s $AUTH 'localhost:8080/api/estoque/movimentacoes?limite=5'
 ```
 
-- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Cadastros (ADMIN), Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Estoque, Cadastros (ADMIN), Produtos (ADMIN), Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
 - Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
 - `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo do cliente, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.

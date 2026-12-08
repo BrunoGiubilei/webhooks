@@ -37,6 +37,9 @@ class ProcessadorWebhookTest {
     @Mock
     JdbcTemplate jdbc;
 
+    @Mock
+    DespachanteEventos despachante;
+
     @InjectMocks
     ProcessadorWebhook processador;
 
@@ -75,11 +78,12 @@ class ProcessadorWebhookTest {
                 .thenReturn(false);
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
+        when(despachante.processar(any(ContextoEvento.class), anyString())).thenReturn("ok");
 
         ResultadoWebhook resultado = processador.processar(EMPRESA, ERP, EVENTO, 2, 10, BODY);
 
         assertThat(resultado).isEqualTo(ResultadoWebhook.SUCESSO);
-        verify(jdbc).update(contains("status = 3"), eq(42L));
+        verify(jdbc).update(contains("status = 3"), eq("ok"), eq(42L));
     }
 
     @Test
@@ -94,6 +98,7 @@ class ProcessadorWebhookTest {
                 .hasMessage("falha simulada");
 
         verify(jdbc, never()).update(anyString(), any(Object[].class));
+        verify(despachante, never()).processar(any(ContextoEvento.class), anyString());
     }
 
     @Test

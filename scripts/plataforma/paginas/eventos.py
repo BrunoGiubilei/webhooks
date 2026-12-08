@@ -21,6 +21,21 @@ def corpo_falha() -> str:
     return json.dumps({"falhar": True, "id": str(uuid.uuid4())}, separators=(",", ":"))
 
 
+def corpo_estoque() -> str:
+    """Exemplo do contrato ESTOQUE (produto/deposito precisam existir na empresa)."""
+    return json.dumps(
+        {
+            "sku": "QM-500",
+            "deposito": "01",
+            "tipo": "ENTRADA",
+            "quantidade": 12,
+            "motivo": "COMPRA",
+            "documento": "NF-1234",
+        },
+        indent=2,
+    )
+
+
 EVENTO_PADRAO = "VENDAS"
 
 
@@ -98,11 +113,13 @@ def render():
 
     st.subheader("Um webhook")
     st.session_state.setdefault("body_texto", corpo_padrao())
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     if c1.button("Body de sucesso"):
         st.session_state["body_texto"] = corpo_padrao()
     if c2.button('Body de falha ("falhar":true)'):
         st.session_state["body_texto"] = corpo_falha()
+    if c3.button("Body de estoque"):
+        st.session_state["body_texto"] = corpo_estoque()
 
     body_texto = st.text_area(
         "Body",

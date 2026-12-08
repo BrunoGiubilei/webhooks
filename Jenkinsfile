@@ -70,6 +70,9 @@ pipeline {
             steps {
                 // O no do k3d nao puxa do docker local: importa a imagem.
                 sh "k3d image import ${IMAGEM}:${TAG} -c ${CLUSTER}"
+                // k3d pode logar erro de ingest e mesmo assim sair com 0 (imagem
+                // truncada -> ImagePullBackOff). Confere no containerd do no.
+                sh "docker exec ${CLUSTER}-server-0 ctr -n k8s.io images ls -q | grep -F '${IMAGEM}:${TAG}'"
                 // Troca a imagem do pod: o Deployment faz rolling update
                 // respeitando maxUnavailable: 0 + readinessProbe.
                 sh "kubectl -n ${NAMESPACE} set image deployment/webhook-receiver app=${IMAGEM}:${TAG}"

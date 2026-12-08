@@ -156,6 +156,8 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 
 ## Armadilhas já encontradas
 
+- **`k3d image import` pode falhar em parte e ainda sair com sucesso**: o log mostra `failed to ingest ... short read: unexpected EOF` e depois `Successfully imported image(s)`. O pod fica em `ImagePullBackOff` (`pull access denied, repository does not exist`) e o `rollout status` estoura o timeout - ainda pior se o pod antigo também estava com a imagem perdida (pós-reboot), porque ele fica "pending termination". Conserto: rodar `k3d image import <imagem>:<tag> -c webhooks` de novo (foi o que resolveu) e conferir `kubectl get pods`. Desconfie de disco cheio (`df -h`).
+
 - **Erro de statement aborta a transação no Postgres**: não dá para capturar uma violação de unique e continuar usando a mesma transação. Na corrida de pedido duplicado, a unique derruba a transação, o Kafka reentrega e o retry cai na checagem prévia (que aí sim registra status 5).
 - **Teste com mock não pega erro de SQL**: `buscarPorNome` mapeava `senha_hash` de uma consulta que não selecionava a coluna - compilava e os testes unitários passavam, mas o login dava 401 sempre. Só apareceu no teste de integração (`UsuarioRepositorioTest`) contra o Postgres. Regra: SQL novo pede teste com banco de verdade.
 

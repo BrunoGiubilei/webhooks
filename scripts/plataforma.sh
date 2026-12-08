@@ -29,9 +29,30 @@ aviso()   { echo "  ${AMARELO}AVISO${FIM}  $*"; }
 falha()   { echo "  ${VERMELHO}FALHOU${FIM} $*"; }
 link()    { echo "  ${NEGRITO}$1${FIM} $2"; }
 
-tem_contexto_k3d() { kubectl config get-contexts -o name 2>/dev/null | grep -qx "k3d-webhooks"; }
+tem_contexto_k3d() {
+  local contextos
+  contextos="$(kubectl config get-contexts -o name 2>/dev/null)"
+  grep -qx "k3d-webhooks" <<< "$contextos"
+}
 
-rodando() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+rodando() { # arquivo de pid
+  local arq=$1 pid padrao
+  [ -f "$arq" ] || return 1
+  pid="$(cat "$arq" 2>/dev/null)"
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  # Depois de reboot o PID pode ter sido reaproveitado por outro processo:
+  # confira o comando, nao apenas o numero.
+  case "$(basename "$arq")" in
+    app.pid)          padrao='webhook-receiver' ;;
+    streamlit.pid)    padrao='streamlit run' ;;
+    port-forward.pid) padrao='port-forward' ;;
+    *) return 0 ;;
+  esac
+  local saida
+  saida="$(ps -p "$pid" -o args= 2>/dev/null)"
+  grep -qF -- "$padrao" <<< "$saida"
+}
 
 iniciar_fundo() { # nome comando...
   local nome=$1; shift
@@ -71,6 +92,13 @@ esperar_http() { # url segundos
 
 modo_padrao() { tem_contexto_k3d && echo cluster || echo local; }
 
+modo_atual() {
+  # O modo em que o ambiente esta de fato no ar; o padrao so vale se nada roda.
+  if rodando "$RUN/app.pid"; then echo local
+  elif rodando "$RUN/port-forward.pid"; then echo cluster
+  else modo_padrao; fi
+}
+
 mostrar_links() {
   local modo=$1
   echo
@@ -86,49 +114,167 @@ mostrar_links() {
   echo "${NEGRITO}Modo${FIM}: $modo   ${NEGRITO}Logs${FIM}: .run/"
 }
 
-reparar_no_k3d() {
-  # No NotReady logo apos reboot quase sempre e certificado do kubelet gerado
-  # com o relogio adiantado (RTC em TZ local ate o NTP corrigir). Se for isso,
-  # apaga os certificados do kubelet e reinicia o no; o k3s os regenera.
-  local pronto
-  pronto="$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
-  [ "$pronto" = "True" ] && return 0
+esperar_docker() { # segundos
+  docker info >/dev/null 2>&1 && return 0
+  aviso "docker ainda nao respondeu; aguardando..."
+  for _ in $(seq 1 "$1"); do
+    sleep 1
+    docker info >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
 
-  local achou
-  achou="$(docker logs --since 1h k3d-webhooks-server-0 2>&1 | grep -c 'not yet valid' || true)"
-  if [ "${achou:-0}" -gt 0 ]; then
-    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" != "yes" ]; then
-      falha "relogio ainda nao sincronizado (NTP); aguarde alguns segundos e rode de novo"
-      return 1
+esperar_relogio() { # segundos
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 "$1"); do
+    [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = "yes" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+avisar_rtc_local() {
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  if [ "$(timedatectl show -p LocalRTC --value 2>/dev/null)" = "yes" ]; then
+    aviso "RTC em horario local: apos reboot o relogio fica ~3h adiantado ate o NTP e os certificados do k3d ficam invalidos"
+    aviso "correcao permanente (uma vez, com sudo): timedatectl set-local-rtc 0"
+  fi
+}
+
+garantir_no_rodando() {
+  if ! docker inspect k3d-webhooks-server-0 >/dev/null 2>&1; then
+    falha "no k3d-webhooks-server-0 nao existe (crie o cluster k3d primeiro)"
+    return 1
+  fi
+  local nome
+  for nome in k3d-webhooks-server-0 k3d-webhooks-serverlb; do
+    docker inspect "$nome" >/dev/null 2>&1 || continue
+    if [ "$(docker inspect -f '{{.State.Running}}' "$nome")" != "true" ]; then
+      aviso "container $nome parado: iniciando..."
+      docker start "$nome" >/dev/null || return 1
     fi
-    if [ "${PLATAFORMA_REPARO:-}" = "1" ]; then
-      falha "reparo dos certificados ja tentado e o no continua NotReady"
-      return 1
+  done
+}
+
+estado_no() {
+  kubectl get node k3d-webhooks-server-0 --request-timeout=5s \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{" "}{.status.conditions[?(@.type=="Ready")].lastHeartbeatTime}' 2>/dev/null
+}
+
+esperar_no_pronto() { # segundos
+  # Exige heartbeat recente: status Ready velho (de antes do reboot) nao conta.
+  local n=$1 estado pronto hb t agora
+  for _ in $(seq 1 "$n"); do
+    estado="$(estado_no)"
+    pronto="${estado%% *}"
+    hb="${estado#* }"
+    if [ "$pronto" = "True" ] && [ -n "$hb" ]; then
+      t="$(date -d "$hb" +%s 2>/dev/null || echo 0)"
+      agora="$(date +%s)"
+      if [ "$t" -gt 0 ] && [ $((agora - t)) -le 120 ] && [ $((t - agora)) -le 120 ]; then
+        return 0
+      fi
     fi
-    aviso "certificados do kubelet gerados com o relogio adiantado no boot: reparando o no..."
+    sleep 2
+  done
+  return 1
+}
+
+certificado_no_futuro() {
+  # Certificado gerado com o relogio adiantado tem notBefore no futuro.
+  local c inicio inicio_s
+  for c in client-kubelet serving-kubelet; do
+    inicio="$(docker exec k3d-webhooks-server-0 cat "/var/lib/rancher/k3s/agent/$c.crt" 2>/dev/null \
+      | openssl x509 -noout -startdate 2>/dev/null | cut -d= -f2)"
+    [ -n "$inicio" ] || continue
+    inicio_s="$(LC_ALL=C date -d "$inicio" +%s 2>/dev/null || echo 0)"
+    [ "$inicio_s" -gt "$(date +%s)" ] && return 0
+  done
+  return 1
+}
+
+garantir_no_k3d() {
+  garantir_no_rodando || return 1
+  if ! kubectl config use-context k3d-webhooks >/dev/null 2>&1; then
+    falha "contexto k3d-webhooks nao existe no kubeconfig"
+    return 1
+  fi
+
+  avisar_rtc_local
+  # Relogio errado gera certificados errados: so mexa no no com o NTP ok.
+  if ! esperar_relogio 60; then
+    falha "relogio do PC ainda nao sincronizado (NTP); aguarde alguns segundos e rode de novo"
+    return 1
+  fi
+
+  if certificado_no_futuro; then
+    aviso "certificados do kubelet gerados com o relogio adiantado no boot: regenerando o no..."
     docker exec k3d-webhooks-server-0 rm -f \
       /var/lib/rancher/k3s/agent/client-kubelet.crt \
       /var/lib/rancher/k3s/agent/serving-kubelet.crt
     docker restart k3d-webhooks-server-0 >/dev/null
-    for _ in $(seq 1 90); do
-      [ "$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ] && break
-      sleep 2
-    done
-    aviso "para nao repetir: sudo timedatectl set-local-rtc 0 (RTC em UTC)"
-    export PLATAFORMA_REPARO=1
-    exec "$0" subir --cluster
+    if esperar_no_pronto 90; then
+      ok "no do k3d voltou a ficar Ready"
+      aviso "para nao repetir: sudo timedatectl set-local-rtc 0 (RTC em UTC)"
+      return 0
+    fi
+    falha "no do k3d continua NotReady depois de regenerar os certificados"
+    echo "    confira: docker logs --tail 50 k3d-webhooks-server-0"
+    return 1
   fi
+
+  esperar_no_pronto 60 && return 0
 
   falha "no do k3d NotReady. Receita (ver HANDOFF.md):"
   echo "    1) confira o relogio: date -u && timedatectl"
-  echo "    2) se o log do no falar 'certificate ... not yet valid':"
-  echo "       docker exec k3d-webhooks-server-0 rm -f /var/lib/rancher/k3s/agent/client-kubelet.crt /var/lib/rancher/k3s/agent/serving-kubelet.crt"
-  echo "    3) docker restart k3d-webhooks-server-0"
+  echo "    2) docker logs --tail 50 k3d-webhooks-server-0"
+  echo "    3) se falar 'certificate ... not yet valid', rode de novo apos o NTP sincronizar"
   return 1
+}
+
+imagem_no_no() { # imagem
+  local lista
+  lista="$(docker exec k3d-webhooks-server-0 ctr -n k8s.io images ls -q 2>/dev/null)"
+  # Compara o fim da linha (namespace/registry podem variar), sem SIGPIPE.
+  grep -qF -- "/$1" <<< "$lista" || grep -qxF -- "$1" <<< "$lista"
+}
+
+garantir_pause() {
+  imagem_no_no rancher/mirrored-pause:3.6 && return 0
+  aviso "imagem base (pause) ausente no no: importando..."
+  if ! docker image inspect rancher/mirrored-pause:3.6 >/dev/null 2>&1; then
+    docker pull rancher/mirrored-pause:3.6 >/dev/null 2>&1 || {
+      falha "nao consegui baixar rancher/mirrored-pause:3.6 (internet/DNS?)"
+      return 1
+    }
+  fi
+  k3d image import rancher/mirrored-pause:3.6 -c webhooks >/dev/null 2>&1 || {
+    falha "k3d image import da imagem pause"
+    return 1
+  }
+  ok "imagem base importada"
+}
+
+garantir_imagem_app() { # imagem
+  local imagem=$1
+  imagem_no_no "$imagem" && return 0
+  if ! docker image inspect "$imagem" >/dev/null 2>&1; then
+    falha "imagem $imagem nao existe no host: docker build -t $imagem ."
+    return 1
+  fi
+  aviso "imagem $imagem sumiu do no (reboot): reimportando..."
+  k3d image import "$imagem" -c webhooks >/dev/null 2>&1 || {
+    falha "k3d image import $imagem"
+    return 1
+  }
+  REIMPORTOU_IMAGEM=1
+  ok "imagem reimportada"
 }
 
 subir() {
   local modo=$1
+
+  esperar_docker 30 || { echo "  ${VERMELHO}FALHOU${FIM} docker daemon nao responde"; return 1; }
 
   passo 1/5 "Infraestrutura: Kafka + Postgres"
   if docker compose up -d; then ok "containers no ar"; else falha "docker compose up"; return 1; fi
@@ -142,44 +288,48 @@ subir() {
   local jar imagem
   if [ "$modo" = cluster ]; then
     if rodando "$RUN/app.pid"; then parar_pid app; fi
-    kubectl config use-context k3d-webhooks >/dev/null
-    reparar_no_k3d || return 1
+    garantir_no_k3d || return 1
+    imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    garantir_pause || return 1
+    REIMPORTOU_IMAGEM=0
+    garantir_imagem_app "$imagem" || return 1
+    if [ "$REIMPORTOU_IMAGEM" = 1 ]; then
+      kubectl delete pod -l app=webhook-receiver --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    fi
     kubectl scale deployment/webhook-receiver --replicas=1 >/dev/null
-    if ! kubectl rollout status deployment/webhook-receiver --timeout=120s; then
-      aviso "rollout falhou; diagnosticando..."
-      local no_pronto
-      no_pronto="$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
-      if [ "$no_pronto" != "True" ]; then
-        falha "no do k3d ficou NotReady durante o rollout (relogio/certificado? ver HANDOFF.md)"
-        return 1
+
+    local tentativa pronto=0 espera
+    for tentativa in 1 2; do
+      if kubectl rollout status deployment/webhook-receiver --timeout=180s; then
+        pronto=1
+        break
       fi
-      imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"
-      local espera
+      aviso "rollout falhou (tentativa $tentativa); diagnosticando..."
+      if [ "$tentativa" = 1 ] && ! esperar_no_pronto 1; then
+        aviso "no do k3d caiu durante o rollout; tentando reparar..."
+        garantir_no_k3d || return 1
+        continue
+      fi
       espera="$(kubectl get pods -l app=webhook-receiver -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting.reason}' 2>/dev/null)"
-      if echo "$espera" | grep -qE 'ErrImagePull|ImagePullBackOff'; then
-        if docker image inspect "$imagem" >/dev/null 2>&1; then
-          aviso "imagem $imagem sumiu do no (reboot): reimportando..."
-          k3d image import "$imagem" -c webhooks
-          kubectl delete pod -l app=webhook-receiver
-          if ! kubectl rollout status deployment/webhook-receiver --timeout=120s; then
-            falha "rollout continua falhando"; return 1
-          fi
-        else
-          falha "imagem $imagem nao existe no host: docker build -t $imagem ."
-          return 1
-        fi
+      if grep -qE 'ErrImagePull|ImagePullBackOff' <<< "$espera"; then
+        aviso "pod preso na imagem; garantindo $imagem no no..."
+        garantir_imagem_app "$imagem" || return 1
+        kubectl delete pod -l app=webhook-receiver --ignore-not-found >/dev/null 2>&1 || true
+        kubectl rollout status deployment/webhook-receiver --timeout=180s && pronto=1
       else
         falha "pod nao ficou pronto (motivo: ${espera:-desconhecido})"
         kubectl get pods -l app=webhook-receiver
         kubectl describe pod -l app=webhook-receiver | tail -20
-        return 1
       fi
-    fi
+    done
+    [ "$pronto" = 1 ] || return 1
     ok "pod pronto no k3d"
-    if ! rodando "$RUN/port-forward.pid"; then
-      iniciar_fundo port-forward kubectl port-forward svc/webhook-receiver 8080:80
-    else
+
+    if rodando "$RUN/port-forward.pid" && esperar_http http://localhost:8080/actuator/health/readiness 3; then
       aviso "port-forward ja rodando"
+    else
+      parar_pid port-forward >/dev/null 2>&1 || true
+      iniciar_fundo port-forward kubectl port-forward svc/webhook-receiver 8080:80
     fi
   else
     if rodando "$RUN/port-forward.pid"; then parar_pid port-forward; fi
@@ -247,7 +397,8 @@ parar() {
 }
 
 mostrar_status() {
-  local codigo
+  local codigo modo pronto desejada
+  modo="$(modo_atual)"
   echo "${NEGRITO}Infraestrutura${FIM}"
   docker compose ps 2>/dev/null || echo "  docker indisponivel"
   echo
@@ -256,9 +407,23 @@ mostrar_status() {
   codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:8501)"
   echo "${NEGRITO}Console Streamlit (8501)${FIM}: $([ "$codigo" = 000 ] && echo 'fora do ar' || echo "HTTP $codigo")"
   echo
-  echo "${NEGRITO}Processos gerenciados pelo script${FIM}"
+  echo "${NEGRITO}Processos gerenciados pelo script${FIM} (modo: $modo)"
   for nome in streamlit port-forward app; do
-    if rodando "$RUN/$nome.pid"; then echo "  $nome: rodando (PID $(cat "$RUN/$nome.pid"))"; else echo "  $nome: parado"; fi
+    if rodando "$RUN/$nome.pid"; then
+      echo "  $nome: rodando (PID $(cat "$RUN/$nome.pid"))"
+    elif [ "$nome" = app ] && [ "$modo" = cluster ]; then
+      pronto="$(kubectl get deployment webhook-receiver --request-timeout=3s -o jsonpath='{.status.readyReplicas}' 2>/dev/null)"
+      desejada="$(kubectl get deployment webhook-receiver --request-timeout=3s -o jsonpath='{.spec.replicas}' 2>/dev/null)"
+      if [ -z "$desejada" ]; then
+        echo "  app: no k3d (cluster sem resposta)"
+      elif [ "$desejada" = 0 ]; then
+        echo "  app: parado (deployment do k3d em 0)"
+      else
+        echo "  app: no k3d (${pronto:-0}/$desejada prontos)"
+      fi
+    else
+      echo "  $nome: parado"
+    fi
   done
   echo
   link "Console:" "http://localhost:8501"

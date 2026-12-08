@@ -161,17 +161,32 @@ estado_no() {
     -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{" "}{.status.conditions[?(@.type=="Ready")].lastHeartbeatTime}' 2>/dev/null
 }
 
+lease_no() {
+  # O Lease de kube-node-lease e renovado a cada ~10 s pelo kubelet: e o sinal
+  # de vida ATUAL. O lastHeartbeatTime do Node so muda quando o kubelet reescreve
+  # o status (~5 min), entao um no saudavel parece "velho" por ele.
+  kubectl get lease -n kube-node-lease k3d-webhooks-server-0 --request-timeout=5s \
+    -o jsonpath='{.spec.renewTime}' 2>/dev/null
+}
+
 esperar_no_pronto() { # segundos
-  # Exige heartbeat recente: status Ready velho (de antes do reboot) nao conta.
-  local n=$1 estado pronto hb t agora
+  # Exige sinal de vida recente: status Ready velho (de antes do reboot) nao conta.
+  local n=$1 estado pronto hb renovado t agora limite
   for _ in $(seq 1 "$n"); do
     estado="$(estado_no)"
     pronto="${estado%% *}"
     hb="${estado#* }"
-    if [ "$pronto" = "True" ] && [ -n "$hb" ]; then
-      t="$(date -d "$hb" +%s 2>/dev/null || echo 0)"
+    if [ "$pronto" = "True" ]; then
+      renovado="$(lease_no)"
       agora="$(date +%s)"
-      if [ "$t" -gt 0 ] && [ $((agora - t)) -le 120 ] && [ $((t - agora)) -le 120 ]; then
+      if [ -n "$renovado" ]; then
+        t="$(date -d "$renovado" +%s 2>/dev/null || echo 0)"
+        limite=60
+      else
+        t="$(date -d "$hb" +%s 2>/dev/null || echo 0)"
+        limite=120
+      fi
+      if [ "$t" -gt 0 ] && [ $((agora - t)) -le "$limite" ] && [ $((t - agora)) -le "$limite" ]; then
         return 0
       fi
     fi
@@ -180,40 +195,62 @@ esperar_no_pronto() { # segundos
   return 1
 }
 
-certificado_no_futuro() {
+certificados_no_futuro() {
   # Certificado gerado com o relogio adiantado tem notBefore no futuro.
-  local c inicio inicio_s
-  for c in client-kubelet serving-kubelet; do
-    inicio="$(docker exec k3d-webhooks-server-0 cat "/var/lib/rancher/k3s/agent/$c.crt" 2>/dev/null \
-      | openssl x509 -noout -startdate 2>/dev/null | cut -d= -f2)"
-    [ -n "$inicio" ] || continue
-    inicio_s="$(LC_ALL=C date -d "$inicio" +%s 2>/dev/null || echo 0)"
-    [ "$inicio_s" -gt "$(date +%s)" ] && return 0
-  done
-  return 1
+  # Varre agent/ e server/ do k3s (nao so o kubelet: em 08/12 o
+  # serving-kube-apiserver.crt derrubou o API server inteiro). Um unico exec
+  # le os arquivos com marcador; o openssl roda no host. Imprime os afetados.
+  local agora linha arq pem="" inicio inicio_s
+  agora="$(date +%s)"
+  docker exec k3d-webhooks-server-0 sh -c '
+    find /var/lib/rancher/k3s/agent /var/lib/rancher/k3s/server -maxdepth 4 -name "*.crt" 2>/dev/null |
+    while read -r f; do echo "ARQ:$f"; cat "$f" 2>/dev/null; done' 2>/dev/null |
+  while IFS= read -r linha; do
+    case "$linha" in
+      ARQ:*) arq="${linha#ARQ:}"; pem="" ;;
+      *"END CERTIFICATE"*)
+        inicio="$(printf '%s\n%s\n' "$pem" "$linha" | openssl x509 -noout -startdate 2>/dev/null | cut -d= -f2)"
+        pem=""
+        [ -n "$inicio" ] || continue
+        inicio_s="$(LC_ALL=C date -d "$inicio" +%s 2>/dev/null || echo 0)"
+        [ "$inicio_s" -gt "$agora" ] && echo "$arq"
+        ;;
+      *) pem+="$linha"$'\n' ;;
+    esac
+  done | sort -u
 }
 
 garantir_no_k3d() {
+  avisar_rtc_local
+  # Relogio errado gera certificados errados: espere o NTP ANTES de subir o no
+  # (se o container estiver parado, subir agora envenenaria os certificados).
+  if ! esperar_relogio 60; then
+    falha "relogio do PC ainda nao sincronizado (NTP); aguarde alguns segundos e rode de novo"
+    return 1
+  fi
   garantir_no_rodando || return 1
   if ! kubectl config use-context k3d-webhooks >/dev/null 2>&1; then
     falha "contexto k3d-webhooks nao existe no kubeconfig"
     return 1
   fi
 
-  avisar_rtc_local
-  # Relogio errado gera certificados errados: so mexa no no com o NTP ok.
-  if ! esperar_relogio 60; then
-    falha "relogio do PC ainda nao sincronizado (NTP); aguarde alguns segundos e rode de novo"
-    return 1
-  fi
+  # No pronto (heartbeat fresco) nao precisa de reparo.
+  esperar_no_pronto 5 && return 0
 
-  if certificado_no_futuro; then
-    aviso "certificados do kubelet gerados com o relogio adiantado no boot: regenerando o no..."
-    docker exec k3d-webhooks-server-0 rm -f \
-      /var/lib/rancher/k3s/agent/client-kubelet.crt \
-      /var/lib/rancher/k3s/agent/serving-kubelet.crt
+  local futuros
+  futuros="$(certificados_no_futuro)"
+  if [ -n "$futuros" ]; then
+    if grep -qiE '(^|/)[^/]*ca[^/]*\.crt$' <<< "$futuros"; then
+      falha "CA do cluster gerada com o relogio adiantado: recrie o cluster"
+      echo "    k3d cluster delete webhooks && k3d cluster create webhooks   (depois reimporte as imagens)"
+      return 1
+    fi
+    aviso "certificados gerados com o relogio adiantado no boot: regenerando o no..."
+    echo "$futuros" | sed 's/^/    /'
+    # shellcheck disable=SC2086  # caminhos sem espaco, um por linha
+    docker exec k3d-webhooks-server-0 rm -f $futuros
     docker restart k3d-webhooks-server-0 >/dev/null
-    if esperar_no_pronto 90; then
+    if esperar_no_pronto 120; then
       ok "no do k3d voltou a ficar Ready"
       aviso "para nao repetir: sudo timedatectl set-local-rtc 0 (RTC em UTC)"
       return 0
@@ -222,8 +259,6 @@ garantir_no_k3d() {
     echo "    confira: docker logs --tail 50 k3d-webhooks-server-0"
     return 1
   fi
-
-  esperar_no_pronto 60 && return 0
 
   falha "no do k3d NotReady. Receita (ver HANDOFF.md):"
   echo "    1) confira o relogio: date -u && timedatectl"

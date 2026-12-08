@@ -38,3 +38,4 @@ app-cenario.marco
 ### Python (painel de metricas) ###
 .venv/
 __pycache__/
+.run/

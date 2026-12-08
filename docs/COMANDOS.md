@@ -256,6 +256,12 @@ curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 
 ## Plataforma do cliente (fase 3)
 ```bash
+# um comando para o ambiente inteiro (infra + app + console), com passo a passo e links
+./scripts/plataforma.sh subir            # app no k3d (ou local se nao houver cluster)
+./scripts/plataforma.sh subir --local    # forca o Spring Boot local (perfil local)
+./scripts/plataforma.sh status           # o que esta no ar + links
+./scripts/plataforma.sh parar            # derruba console, app e containers (volumes ficam)
+
 # uma vez: dependencias Python (o console usa a API, sem driver do Postgres)
 python3 -m venv .venv
 ./.venv/bin/pip install -r scripts/plataforma/requirements.txt

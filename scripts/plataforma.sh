@@ -86,6 +86,47 @@ mostrar_links() {
   echo "${NEGRITO}Modo${FIM}: $modo   ${NEGRITO}Logs${FIM}: .run/"
 }
 
+reparar_no_k3d() {
+  # No NotReady logo apos reboot quase sempre e certificado do kubelet gerado
+  # com o relogio adiantado (RTC em TZ local ate o NTP corrigir). Se for isso,
+  # apaga os certificados do kubelet e reinicia o no; o k3s os regenera.
+  local pronto
+  pronto="$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
+  [ "$pronto" = "True" ] && return 0
+
+  local achou
+  achou="$(docker logs --since 1h k3d-webhooks-server-0 2>&1 | grep -c 'not yet valid' || true)"
+  if [ "${achou:-0}" -gt 0 ]; then
+    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" != "yes" ]; then
+      falha "relogio ainda nao sincronizado (NTP); aguarde alguns segundos e rode de novo"
+      return 1
+    fi
+    if [ "${PLATAFORMA_REPARO:-}" = "1" ]; then
+      falha "reparo dos certificados ja tentado e o no continua NotReady"
+      return 1
+    fi
+    aviso "certificados do kubelet gerados com o relogio adiantado no boot: reparando o no..."
+    docker exec k3d-webhooks-server-0 rm -f \
+      /var/lib/rancher/k3s/agent/client-kubelet.crt \
+      /var/lib/rancher/k3s/agent/serving-kubelet.crt
+    docker restart k3d-webhooks-server-0 >/dev/null
+    for _ in $(seq 1 90); do
+      [ "$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ] && break
+      sleep 2
+    done
+    aviso "para nao repetir: sudo timedatectl set-local-rtc 0 (RTC em UTC)"
+    export PLATAFORMA_REPARO=1
+    exec "$0" subir --cluster
+  fi
+
+  falha "no do k3d NotReady. Receita (ver HANDOFF.md):"
+  echo "    1) confira o relogio: date -u && timedatectl"
+  echo "    2) se o log do no falar 'certificate ... not yet valid':"
+  echo "       docker exec k3d-webhooks-server-0 rm -f /var/lib/rancher/k3s/agent/client-kubelet.crt /var/lib/rancher/k3s/agent/serving-kubelet.crt"
+  echo "    3) docker restart k3d-webhooks-server-0"
+  return 1
+}
+
 subir() {
   local modo=$1
 
@@ -102,17 +143,14 @@ subir() {
   if [ "$modo" = cluster ]; then
     if rodando "$RUN/app.pid"; then parar_pid app; fi
     kubectl config use-context k3d-webhooks >/dev/null
+    reparar_no_k3d || return 1
     kubectl scale deployment/webhook-receiver --replicas=1 >/dev/null
     if ! kubectl rollout status deployment/webhook-receiver --timeout=120s; then
       aviso "rollout falhou; diagnosticando..."
       local no_pronto
       no_pronto="$(kubectl get node k3d-webhooks-server-0 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
       if [ "$no_pronto" != "True" ]; then
-        falha "no do k3d NotReady. Receita (ver HANDOFF.md):"
-        echo "    1) confira o relogio: date -u && timedatectl"
-        echo "    2) se o log do no falar 'certificate ... not yet valid':"
-        echo "       docker exec k3d-webhooks-server-0 rm -f /var/lib/rancher/k3s/agent/client-kubelet.crt /var/lib/rancher/k3s/agent/serving-kubelet.crt"
-        echo "    3) docker restart k3d-webhooks-server-0"
+        falha "no do k3d ficou NotReady durante o rollout (relogio/certificado? ver HANDOFF.md)"
         return 1
       fi
       imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"

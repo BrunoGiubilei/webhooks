@@ -22,16 +22,15 @@ class ProcessadorWebhook {
      * Registro + processamento na MESMA transação: se algo falhar, o insert
      * some junto (rollback) e o Kafka reentrega a mensagem.
      *
+     * <p>Empresa/ERP/evento chegam prontos do {@link WebhookListener}
+     * ({@link IdentificacaoEvento}): nada de desmontar a chave aqui.
+     *
      * <p>Retorna o resultado para quem chamou (o listener) registrar a métrica
      * já com a transação confirmada.
      */
     @Transactional
-    public ResultadoWebhook processar(String chave, int particao, long offset, String body) {
-        // chave = empresa_erp_evento (limit 3 porque o evento pode ter "_", ex.: NOTA_FISCAL)
-        String[] partes = chave.split("_", 3);
-        String empresa = partes[0];
-        String erp = partes[1];
-        String evento = partes[2];
+    public ResultadoWebhook processar(String empresa, String erp, String evento,
+            int particao, long offset, String body) {
         String hash = sha256(body);
 
         // Duplicado de negócio: mesmo evento já processado com sucesso (status 3)
@@ -64,7 +63,7 @@ class ProcessadorWebhook {
             throw new IllegalStateException("falha simulada");
         }
         if (status == 5) {
-            System.out.printf("duplicado de negócio (status 5): %s%n", chave);
+            System.out.printf("duplicado de negócio (status 5): %s/%s/%s%n", empresa, erp, evento);
             return ResultadoWebhook.DUPLICADO;
         }
 

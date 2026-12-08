@@ -16,7 +16,9 @@ import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -117,8 +119,18 @@ public class DltServico {
             }
 
             try {
+                // Republica com os headers originais (menos os kafka_dlt-* que o
+                // recoverer acrescentou): sem eles o consumidor perderia empresa/
+                // erp/evento e cairia no split ambíguo da chave.
+                var headers = new RecordHeaders();
+                encontrado.headers().forEach(header -> {
+                    if (!header.key().startsWith("kafka_dlt-")) {
+                        headers.add(header.key(), header.value());
+                    }
+                });
                 var resultado = kafka
-                        .send(TOPICO_ORIGEM, encontrado.key(), encontrado.value())
+                        .send(new ProducerRecord<>(TOPICO_ORIGEM, null, encontrado.key(),
+                                encontrado.value(), headers))
                         .get(5, TimeUnit.SECONDS);
                 var meta = resultado.getRecordMetadata();
                 return new ResultadoReprocessamento(id, TOPICO_ORIGEM, meta.partition(), meta.offset());

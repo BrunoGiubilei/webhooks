@@ -17,12 +17,15 @@ class WebhookListener {
 
     @KafkaListener(topics = "webhooks")
     void receber(ConsumerRecord<String, String> registro) {
-        System.out.printf("chave=%s partição=%d offset=%d%n",
-                registro.key(), registro.partition(), registro.offset());
+        var identificacao = IdentificacaoEvento.de(registro.headers(), registro.key());
+        System.out.printf("chave=%s empresa=%s erp=%s evento=%s partição=%d offset=%d%n",
+                registro.key(), identificacao.empresa(), identificacao.erp(),
+                identificacao.evento(), registro.partition(), registro.offset());
         // processar() só retorna depois do commit da transação: a métrica
         // registrada aqui nunca conta um evento que deu rollback.
-        ResultadoWebhook resultado = processador.processar(registro.key(), registro.partition(),
-                registro.offset(), registro.value());
+        ResultadoWebhook resultado = processador.processar(
+                identificacao.empresa(), identificacao.erp(), identificacao.evento(),
+                registro.partition(), registro.offset(), registro.value());
         metricas.registrar(resultado);
     }
 }

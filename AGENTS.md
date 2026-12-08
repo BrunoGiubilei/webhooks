@@ -46,6 +46,7 @@ webhooks/
     │   ├── KafkaConfig.java          (tópicos "webhooks"/"webhooks-dlt", 3 partições; DefaultErrorHandler)
     │   ├── WebhookController.java    (POST /webhooks; HMAC delegado ao ServicoRecebimento)
     │   ├── ServicoRecebimento.java   (resolve segredo, confere/gera HMAC, publica no Kafka)
+    │   ├── IdentificacaoEvento.java  (empresa/erp/evento dos headers, fallback para a chave)
     │   ├── WebhookListener.java      (@KafkaListener; delega ao processador)
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)

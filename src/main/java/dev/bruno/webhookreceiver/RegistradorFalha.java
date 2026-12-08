@@ -28,7 +28,8 @@ class RegistradorFalha {
     void registrar(ConsumerRecord<?, ?> registro, int tentativas, Exception erro) {
         String chave = String.valueOf(registro.key());
         String body = String.valueOf(registro.value());
-        String[] partes = chave.split("_", 3);
+        // Mesma leitura do listener: headers primeiro, chave como fallback.
+        var identificacao = IdentificacaoEvento.de(registro.headers(), chave);
         String mensagem = erro.getClass().getSimpleName() + ": " + erro.getMessage();
 
         // ON CONFLICT por causa de reentrega depois de falha na recuperação:
@@ -43,7 +44,7 @@ class RegistradorFalha {
                        tentativas = webhook.tentativas + EXCLUDED.tentativas,
                        atualizado_em = now()
                 """,
-                partes[0], partes[1], partes[2],
+                identificacao.empresa(), identificacao.erp(), identificacao.evento(),
                 ProcessadorWebhook.sha256(body), body, mensagem, tentativas,
                 registro.partition(), registro.offset());
 

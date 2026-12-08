@@ -3,6 +3,8 @@ package dev.bruno.webhookreceiver;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.security.MessageDigest;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -68,8 +70,22 @@ public class ServicoRecebimento {
         if (!MessageDigest.isEqual(esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8))) {
             return Resultado.ASSINATURA_INVALIDA;
         }
-        kafka.send("webhooks", empresa + "_" + erp + "_" + evento, body);
+        publicar(empresa, erp, evento, body);
         return Resultado.ACEITO;
+    }
+
+    /**
+     * A chave continua {@code empresa_erp_evento} (decide a partição = ordem por
+     * chave), mas empresa/ERP/evento também vão nos headers: o consumidor não
+     * precisa desmontar a chave, que é ambígua quando o nome tem "_".
+     */
+    private void publicar(String empresa, String erp, String evento, String body) {
+        var headers = new RecordHeaders();
+        headers.add("empresa", empresa.getBytes(UTF_8));
+        headers.add("erp", erp.getBytes(UTF_8));
+        headers.add("evento", evento.getBytes(UTF_8));
+        kafka.send(new ProducerRecord<String, String>(
+                "webhooks", null, empresa + "_" + erp + "_" + evento, body, headers));
     }
 
     /** HmacSHA256 sempre existe na JRE; falhar aqui é bug de ambiente, não de negócio. */

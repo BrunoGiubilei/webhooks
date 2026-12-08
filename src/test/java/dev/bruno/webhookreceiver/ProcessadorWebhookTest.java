@@ -29,7 +29,9 @@ import org.springframework.jdbc.core.RowMapper;
 @ExtendWith(MockitoExtension.class)
 class ProcessadorWebhookTest {
 
-    private static final String CHAVE = "empresaX_PROTHEUS_VENDAS";
+    private static final String EMPRESA = "empresaX";
+    private static final String ERP = "PROTHEUS";
+    private static final String EVENTO = "VENDAS";
     private static final String BODY = "{\"pedido\":1001}";
 
     @Mock
@@ -46,7 +48,7 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of());
 
-        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(EMPRESA, ERP, EVENTO, 2, 10, BODY);
 
         assertThat(resultado).isEqualTo(ResultadoWebhook.REENTREGA);
         verify(jdbc, never()).update(anyString(), any(Object[].class));
@@ -59,7 +61,7 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
 
-        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(EMPRESA, ERP, EVENTO, 2, 10, BODY);
 
         assertThat(resultado).isEqualTo(ResultadoWebhook.DUPLICADO);
         verify(jdbc).query(contains("INSERT INTO webhook"), any(RowMapper.class),
@@ -74,7 +76,7 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
 
-        ResultadoWebhook resultado = processador.processar(CHAVE, 2, 10, BODY);
+        ResultadoWebhook resultado = processador.processar(EMPRESA, ERP, EVENTO, 2, 10, BODY);
 
         assertThat(resultado).isEqualTo(ResultadoWebhook.SUCESSO);
         verify(jdbc).update(contains("status = 3"), eq(42L));
@@ -87,7 +89,7 @@ class ProcessadorWebhookTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(42L));
 
-        assertThatThrownBy(() -> processador.processar(CHAVE, 2, 10, "{\"falhar\":true}"))
+        assertThatThrownBy(() -> processador.processar(EMPRESA, ERP, EVENTO, 2, 10, "{\"falhar\":true}"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("falha simulada");
 

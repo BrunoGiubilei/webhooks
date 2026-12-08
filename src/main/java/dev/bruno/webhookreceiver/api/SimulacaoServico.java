@@ -1,7 +1,6 @@
 package dev.bruno.webhookreceiver.api;
 
-import dev.bruno.webhookreceiver.AssinaturaHmac;
-import dev.bruno.webhookreceiver.WebhookProperties;
+import dev.bruno.webhookreceiver.ServicoRecebimento;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
@@ -15,22 +14,19 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Simulador de carga do console: um agendador envia webhooks assinados para o
- * proprio POST /webhooks, entao o trafego passa pelo caminho real (HMAC,
- * Kafka, consumidor) em vez de escrever direto no topico.
+ * Simulador de carga do console: um agendador gera eventos e os publica pelo
+ * mesmo {@link ServicoRecebimento} do receptor (resolve o segredo do cliente,
+ * assina e manda no Kafka) em vez de chamar o próprio /webhooks por HTTP.
  *
- * <p>Uma simulacao por vez. O agendador e de thread unica: acima da taxa que
- * uma requisicao local aguenta, o periodo vira o minimo e a taxa efetiva
- * satura (o proprio estado mostra enviados/s).
+ * <p>Uma simulação por vez. O agendador é de thread única: acima da taxa que
+ * uma publicação local aguenta, o período vira o mínimo e a taxa efetiva
+ * satura (o próprio estado mostra enviados/s).
  */
 @Service
 public class SimulacaoServico {
@@ -39,9 +35,8 @@ public class SimulacaoServico {
     private static final String EVENTO = "VENDAS";
     private static final int TAMANHO_POOL_DUPLICADOS = 500;
 
-    private final WebhookProperties props;
     private final ObjectMapper json;
-    private final RestClient http;
+    private final ServicoRecebimento recebimento;
     private final Object lock = new Object();
     private final AtomicLong enviados = new AtomicLong();
     private final AtomicLong aceitos = new AtomicLong();
@@ -54,13 +49,9 @@ public class SimulacaoServico {
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> tarefa;
 
-    public SimulacaoServico(
-            WebhookProperties props,
-            ObjectMapper json,
-            @Value("${server.port:8080}") int porta) {
-        this.props = props;
+    public SimulacaoServico(ObjectMapper json, ServicoRecebimento recebimento) {
         this.json = json;
-        this.http = RestClient.builder().baseUrl("http://localhost:" + porta).build();
+        this.recebimento = recebimento;
     }
 
     public EstadoSimulacao iniciar(PedidoSimulacao pedido) {
@@ -154,19 +145,10 @@ public class SimulacaoServico {
                 guardarNoPool = true;
             }
 
-            String assinatura = AssinaturaHmac.assinar(props.segredo(), body);
-            int status = http.post()
-                    .uri("/webhooks")
-                    .header("X-Signature", assinatura)
-                    .header("X-Empresa", empresa)
-                    .header("X-Erp", ERP)
-                    .header("X-Evento", EVENTO)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .exchange((requisicao, resposta) -> resposta.getStatusCode().value());
+            var resultado = recebimento.enviar(empresa, ERP, EVENTO, body);
 
             enviados.incrementAndGet();
-            if (status == 202) {
+            if (resultado == ServicoRecebimento.Resultado.ACEITO) {
                 aceitos.incrementAndGet();
                 if (guardarNoPool) {
                     guardarDuplicado(empresa, body);

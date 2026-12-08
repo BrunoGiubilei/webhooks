@@ -1,14 +1,12 @@
-"""Acesso compartilhado da plataforma: API do console, HMAC e metricas.
+"""Acesso compartilhado da plataforma: API do console e metricas.
 
-Na fase 2 o console deixa de ler o Postgres direto: ele chama a API Spring
-Boot (/api/eventos, /api/dlt, /api/simulacao). O HMAC continua aqui porque o
-envio de um webhook unico vai direto ao receptor, como um ERP faria.
+O console nao fala com o Postgres nem conhece o segredo HMAC: tudo passa pela
+API Spring Boot (/api/eventos, /api/dlt, /api/simulacao, /api/webhooks). Quem
+assina um webhook e o servidor, com o segredo do cliente.
 """
 
 import base64
 import datetime as dt
-import hashlib
-import hmac
 import json
 import os
 import urllib.error
@@ -23,7 +21,6 @@ SCRIPTS = RAIZ / "scripts"
 
 URL_APP = os.environ.get("WEBHOOK_URL", "http://localhost:8080").rstrip("/")
 API_URL = os.environ.get("WEBHOOK_API_URL", f"{URL_APP}/api").rstrip("/")
-SEGREDO = os.environ.get("WEBHOOK_SEGREDO", "troque-isto")
 
 # Mesmo significado da UP Vendas: 1 pendente, 2 iniciado, 3 sucesso,
 # 4 erro, 5 cancelado (aqui, duplicado de negocio).
@@ -34,34 +31,6 @@ STATUS = {
     4: "4 erro",
     5: "5 cancelado/duplicado",
 }
-
-
-def assinar(body: bytes) -> str:
-    """HMAC-SHA256 hex do body, igual ao WebhookController."""
-    return hmac.new(SEGREDO.encode("utf-8"), body, hashlib.sha256).hexdigest()
-
-
-def enviar_webhook(empresa: str, erp: str, evento: str, body: bytes):
-    """POST assinado em /webhooks. Devolve (status HTTP, corpo) ou (-1, erro)."""
-    requisicao = urllib.request.Request(
-        f"{URL_APP}/webhooks",
-        data=body,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "X-Signature": assinar(body),
-            "X-Empresa": empresa,
-            "X-Erp": erp,
-            "X-Evento": evento,
-        },
-    )
-    try:
-        with urllib.request.urlopen(requisicao, timeout=5) as resposta:
-            return resposta.status, resposta.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as erro:
-        return erro.code, erro.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, TimeoutError, OSError) as erro:
-        return -1, f"aplicacao fora do ar? {erro}"
 
 
 def ler_url(url: str, timeout: float = 2.0):
@@ -136,6 +105,24 @@ def api(metodo: str, caminho: str, parametros=None, corpo=None):
         return erro.code, _decodificar(erro.read())
     except (urllib.error.URLError, TimeoutError, OSError) as erro:
         return -1, str(erro)
+
+
+def enviar_webhook(empresa: str, erp: str, evento: str, body: bytes):
+    """Pede a API (autenticada) para assinar e publicar o webhook.
+
+    O console nao conhece o segredo HMAC do cliente: quem assina e o servidor,
+    com o segredo que so ele tem. Devolve (status HTTP, corpo em texto).
+    """
+    codigo, resposta = api("POST", "/webhooks", corpo={
+        "empresa": empresa,
+        "erp": erp,
+        "evento": evento,
+        # texto: a assinatura HMAC cobre os bytes exatos publicados no Kafka
+        "body": body.decode("utf-8"),
+    })
+    if isinstance(resposta, (dict, list)):
+        resposta = json.dumps(resposta, ensure_ascii=False)
+    return codigo, resposta or ""
 
 
 def formatar_json(texto):

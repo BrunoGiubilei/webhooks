@@ -293,6 +293,10 @@ curl -s $AUTH -X POST localhost:8080/api/simulacao -H 'Content-Type: application
 curl -s $AUTH localhost:8080/api/simulacao
 curl -s $AUTH -X DELETE localhost:8080/api/simulacao
 
+# envio de webhook pelo console: a API assina com o segredo do cliente
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\"}"}'
+
 # clientes e segredo por cliente (ADMIN)
 curl -s $AUTH localhost:8080/api/clientes
 curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
@@ -303,10 +307,10 @@ curl -s $AUTH -X PUT localhost:8080/api/clientes/1 -H 'Content-Type: application
 
 - Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
 - Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
-- `POST /api/simulacao` inicia um agendador no servidor que envia webhooks assinados para o próprio `/webhooks`; `DELETE` para. Uma simulação por vez (409).
+- `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo do cliente, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.
-- O envio de um webhook único continua indo direto ao receptor, assinado no console (como um ERP faria).
-- Conexao: `WEBHOOK_API_URL` (padrão `http://localhost:8080/api`), `WEBHOOK_URL`, `WEBHOOK_SEGREDO`, `CONSOLE_USUARIO`/`CONSOLE_SENHA` (só para terminal/smoke test).
+- O envio de um webhook único também passa pela API (`POST /api/webhooks`): o console nunca vê o segredo HMAC do cliente; quem assina é o servidor. O `POST /webhooks` continua aberto para ERPs externos, autenticados por HMAC.
+- Conexao: `WEBHOOK_API_URL` (padrão `http://localhost:8080/api`), `WEBHOOK_URL`, `CONSOLE_USUARIO`/`CONSOLE_SENHA` (só para terminal/smoke test).
 
 ## Git
 ```bash

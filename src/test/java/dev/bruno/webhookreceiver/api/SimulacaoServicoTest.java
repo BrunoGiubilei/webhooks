@@ -2,50 +2,36 @@ package dev.bruno.webhookreceiver.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-import com.sun.net.httpserver.HttpServer;
-import dev.bruno.webhookreceiver.WebhookProperties;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import dev.bruno.webhookreceiver.ServicoRecebimento;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+@ExtendWith(MockitoExtension.class)
 class SimulacaoServicoTest {
 
-    private HttpServer servidor;
-    private final AtomicInteger recebidas = new AtomicInteger();
-    private int porta;
-
-    @BeforeEach
-    void subirServidor() throws IOException {
-        servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        porta = servidor.getAddress().getPort();
-        servidor.createContext("/webhooks", troca -> {
-            recebidas.incrementAndGet();
-            troca.sendResponseHeaders(202, -1);
-            troca.close();
-        });
-        servidor.start();
-    }
-
-    @AfterEach
-    void derrubarServidor() {
-        servidor.stop(0);
-    }
+    @Mock
+    private ServicoRecebimento recebimento;
 
     private SimulacaoServico novoSimulador() {
-        var props = new WebhookProperties("segredo", new WebhookProperties.Retry(1000, 2), false);
-        return new SimulacaoServico(props, new ObjectMapper(), porta);
+        return new SimulacaoServico(new ObjectMapper(), recebimento);
     }
 
     @Test
-    void enviaParaOProprioWebhooks_eParaSozinhoNoFimDaDuracao() throws Exception {
+    void publicaPeloServicoDeRecebimento_eParaSozinhoNoFimDaDuracao() throws Exception {
+        when(recebimento.enviar(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(ServicoRecebimento.Resultado.ACEITO);
         var simulador = novoSimulador();
+
         var estado = simulador.iniciar(new PedidoSimulacao(20, 1, 2, 0, 0, true));
         assertThat(estado.rodando()).isTrue();
 
@@ -58,7 +44,9 @@ class SimulacaoServicoTest {
         assertThat(fim.rodando()).isFalse();
         assertThat(fim.enviados()).isPositive();
         assertThat(fim.aceitos()).isEqualTo(fim.enviados());
-        assertThat(recebidas.get()).isEqualTo((int) fim.enviados());
+        assertThat(fim.erros()).isZero();
+        verify(recebimento, atLeastOnce())
+                .enviar(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

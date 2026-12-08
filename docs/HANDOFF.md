@@ -7,7 +7,7 @@
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 15 no total. Controller 3 (Mockito), contexto 1, `ProcessadorWebhook` 5, `MetricasWebhook` 2 e `transacao/ExemploTransacaoTest` 4 (este último precisa do Postgres no ar).
+4. Testes: 37 no total (controller, contexto, `ServicoRecebimento`, processador, métricas, API do console e transações). `transacao/ExemploTransacaoTest` precisa do Postgres no ar.
 5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
@@ -93,7 +93,7 @@ Os scripts de `db/init` só rodam na **primeira** criação do volume. Para recr
 ## Fluxo do código hoje
 
 1. `POST /webhooks` com headers `X-Signature`, `X-Empresa`, `X-Erp`, `X-Evento` e body JSON.
-2. `WebhookController.receber`: calcula HMAC-SHA256 do body com o segredo (`WebhookProperties.segredo()`, vindo de `webhook.segredo`, padrão `troque-isto`, env `WEBHOOK_SEGREDO`), compara com `MessageDigest.isEqual` (tempo constante). Inválida -> 401 sem tocar no Kafka. Válida -> `kafka.send("webhooks", empresa_erp_evento, body)` -> 202. Header ausente -> 400 (resolvido pelo Spring MVC).
+2. `WebhookController.receber` delega ao `ServicoRecebimento.receber`: resolve o segredo (`SegredoService`; cliente ativo tem precedência, senão o global enquanto `webhook.exigir-cliente=false`), compara a assinatura com `MessageDigest.isEqual` (tempo constante) e publica `kafka.send("webhooks", empresa_erp_evento, body)`. Inválida -> 401 sem tocar no Kafka. Válida -> 202. Header ausente -> 400 (resolvido pelo Spring MVC). O mesmo serviço atende `POST /api/webhooks` (autenticado): `enviar` resolve o segredo e assina no servidor, então o console nunca precisa conhecê-lo.
 3. `WebhookListener.receber` (`@KafkaListener(topics = "webhooks")`) imprime `chave/partição/offset` e chama `ProcessadorWebhook.processar(chave, partição, offset, body)`.
 4. `ProcessadorWebhook.processar` (`@Transactional`): separa a chave com `split("_", 3)`; calcula SHA-256 do body; verifica se já existe linha com mesmo (empresa, erp, evento, hash) e status 3 -> status inicial 5, senão 2; faz `INSERT ... ON CONFLICT (kafka_particao, kafka_offset) DO NOTHING RETURNING id`; se não retornou id = reentrega, loga e sai; se status 5, loga e sai; se o body contém `"falhar":true`, lança `IllegalStateException("falha simulada")`; senão simula o trabalho e faz `UPDATE ... status = 3, response = 'ok'`.
 5. Falha em qualquer ponto -> rollback. O `DefaultErrorHandler` (bean em `KafkaConfig`) repete **bloqueando a partição**: 3 execuções com 1 s entre elas (`webhook.retry.*`). Esgotado, publica a mensagem em `webhooks-dlt` (mesma chave + headers `kafka_dlt-original-*`) e chama `RegistradorFalha.registrar`, que grava status 4 com `tentativas = 3` e a exceção em `response`, em transação `REQUIRES_NEW` (a original morreu no rollback).
@@ -135,7 +135,13 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` passou a devolver `clientes`) e os eventos ja vistos; Evento aceita um tipo novo. Sem a API, cai em campos livres.
 - Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente". `scripts/plataforma.sh {subir|parar|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 
+## Modelo ERP vivo (plano em `~/.opencode/plan/modelo-erp-vivo.md`)
+
+- **Fase 1 (08/12): feita** — `ServicoRecebimento` (resolve o segredo, confere/gera HMAC e publica no Kafka) extraído do `WebhookController`; `POST /api/webhooks` autenticado recebe `{empresa, erp, evento, body}` e assina no servidor; o console e o `SimulacaoServico` usam o mesmo caminho (o console não conhece mais `WEBHOOK_SEGREDO`). Testes: `./mvnw test` 37/37 e `teste_smoke.py` 7/7. Próxima: fase 2 (Flyway + schema novo).
+
 ## Armadilhas já encontradas
+
+- **Console não pode assinar webhook de cliente cadastrado.** O segredo do cliente é mascarado na API de propósito, então o console não tem como reproduzi-lo: assinar com `WEBHOOK_SEGREDO` (global) dá 401 quando o par empresa/ERP tem segredo próprio. A correção é enviar pela API (`POST /api/webhooks`), que resolve o segredo no servidor.
 
 - `docker compose exec` com heredoc/pipe exige **`-T`** ("the input device is not a TTY").
 - Erro `additional properties 'postgres' not allowed` = recuo errado no `docker-compose.yml` (serviço precisa estar dentro de `services:`, com 2 espaços; só espaços, sem TAB). Validar com `docker compose config --quiet`.

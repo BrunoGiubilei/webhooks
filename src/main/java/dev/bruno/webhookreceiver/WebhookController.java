@@ -1,27 +1,25 @@
 package dev.bruno.webhookreceiver;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
-import java.security.MessageDigest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Receptor externo de webhooks (o que o ERP chama). A autenticação aqui é o
+ * HMAC; validação e publicação ficam no {@link ServicoRecebimento}.
+ */
 @RestController
 @RequestMapping("/webhooks")
 class WebhookController {
 
-    private final KafkaTemplate<String, String> kafka;
-    private final SegredoService segredos;
+    private final ServicoRecebimento recebimento;
 
-    WebhookController(KafkaTemplate<String, String> kafka, SegredoService segredos) {
-        this.kafka = kafka;
-        this.segredos = segredos;
+    WebhookController(ServicoRecebimento recebimento) {
+        this.recebimento = recebimento;
     }
 
     @PostMapping
@@ -30,24 +28,15 @@ class WebhookController {
             @RequestHeader("X-Empresa") String empresa,
             @RequestHeader("X-Erp") String erp,
             @RequestHeader("X-Evento") String evento,
-            @RequestBody String body) throws Exception {
+            @RequestBody String body) {
 
-        // Cliente cadastrado tem segredo proprio; sem cadastro, o global vale
-        // enquanto webhook.exigir-cliente=false. Modo estrito devolve 401.
-        var segredo = segredos.buscar(empresa, erp);
-        if (segredo.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-
-        String esperada = AssinaturaHmac.assinar(segredo.get(), body);
-        boolean valida = MessageDigest.isEqual(
-                esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8));
-        if (!valida) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-
-        String chave = empresa + "_" + erp + "_" + evento;
-        kafka.send("webhooks", chave, body);
-        return ResponseEntity.accepted().build();
+        var resultado = recebimento.receber(empresa, erp, evento, body, assinatura);
+        return switch (resultado) {
+            case ACEITO -> ResponseEntity.accepted().build();
+            // Segredo desconhecido e assinatura errada respondem igual: quem tenta
+            // adivinhar não descobre qual dos dois falhou.
+            case SEGREDO_DESCONHECIDO, ASSINATURA_INVALIDA ->
+                    ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        };
     }
 }

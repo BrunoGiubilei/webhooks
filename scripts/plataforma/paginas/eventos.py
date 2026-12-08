@@ -72,21 +72,19 @@ def campos_do_envio():
 def mostrar_envio(resultado):
     st.divider()
     st.subheader("Ultimo envio")
-    st.code(f"X-Signature: {resultado['assinatura']}", language=None)
     if resultado["status"] == 202:
-        st.success("202 - assinatura valida, evento aceito no Kafka")
+        st.success("202 - evento aceito no Kafka (a API assinou com o segredo do cliente)")
     elif resultado["status"] == 401:
-        st.error("401 - assinatura invalida (segredo diferente do configurado na app)")
+        st.error("401 - nao autenticado no console (confira usuario/senha)")
+    elif resultado["status"] == 404:
+        st.error("404 - empresa/ERP sem cliente cadastrado (webhook.exigir-cliente)")
     elif resultado["status"] == 400:
-        st.error("400 - header obrigatorio ausente")
+        st.error("400 - pedido invalido (campo obrigatorio vazio)")
     elif resultado["status"] == -1:
         st.error(f"aplicacao fora do ar? {resultado['resposta']}")
     else:
         st.warning(f"HTTP {resultado['status']}")
-    st.code(
-        f"POST {comum.URL_APP}/webhooks\n{resultado['cabecalhos']}\n\n{resultado['body']}",
-        language=None,
-    )
+    st.code(resultado["requisicao"], language=None)
     if resultado["resposta"]:
         st.caption("resposta:")
         st.code(resultado["resposta"], language=None)
@@ -95,8 +93,8 @@ def mostrar_envio(resultado):
 def render():
     st.title("Gerar eventos")
     st.caption(
-        f"Envio unico vai direto para {comum.URL_APP}/webhooks, assinado com "
-        f"HMAC-SHA256 (segredo de `WEBHOOK_SEGREDO`, padrao `troque-isto`)."
+        "O envio vai para a API do console, que resolve o segredo do cliente, "
+        "assina com HMAC-SHA256 e publica no Kafka. O console nunca ve o segredo."
     )
 
     st.subheader("Um webhook")
@@ -123,12 +121,16 @@ def render():
         body = body_texto.encode("utf-8")
         status, resposta = comum.enviar_webhook(empresa, erp, evento, body)
         st.session_state["ultimo_envio"] = {
-            "assinatura": comum.assinar(body),
-            "cabecalhos": (
-                f"X-Empresa: {empresa}\nX-Erp: {erp}\nX-Evento: {evento}\n"
-                f"Content-Type: application/json"
+            "requisicao": (
+                f"POST {comum.API_URL}/webhooks\n"
+                f"Authorization: Basic <credenciais do console>\n"
+                f"Content-Type: application/json\n\n"
+                + json.dumps(
+                    {"empresa": empresa, "erp": erp, "evento": evento, "body": body_texto},
+                    indent=2,
+                    ensure_ascii=False,
+                )
             ),
-            "body": body_texto,
             "status": status,
             "resposta": resposta,
         }
@@ -139,8 +141,9 @@ def render():
     st.divider()
     st.subheader("Simulacao de carga")
     st.caption(
-        "A API inicia um agendador no servidor que envia webhooks assinados para o "
-        "proprio `/webhooks`: o trafego passa pelo caminho real (HMAC, Kafka, consumidor)."
+        "A API inicia um agendador no servidor que gera eventos e os publica pelo "
+        "mesmo ServicoRecebimento do receptor (resolve o segredo do cliente, "
+        "assina e manda no Kafka)."
     )
 
     with st.form("simulacao"):

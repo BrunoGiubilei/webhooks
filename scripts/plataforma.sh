@@ -274,20 +274,59 @@ imagem_no_no() { # imagem
   grep -qF -- "/$1" <<< "$lista" || grep -qxF -- "$1" <<< "$lista"
 }
 
-garantir_pause() {
-  imagem_no_no rancher/mirrored-pause:3.6 && return 0
-  aviso "imagem base (pause) ausente no no: importando..."
-  if ! docker image inspect rancher/mirrored-pause:3.6 >/dev/null 2>&1; then
-    docker pull rancher/mirrored-pause:3.6 >/dev/null 2>&1 || {
-      falha "nao consegui baixar rancher/mirrored-pause:3.6 (internet/DNS?)"
+importar_imagem_no_no() { # imagem
+  # O `k3d image import` pode falhar e ainda imprimir "Successfully imported"
+  # (tar com blob quebrado); o caminho direto devolve o erro do ctr e o
+  # resultado e conferido por imagem_no_no em garantir_imagem_no_no.
+  docker save "$1" | docker exec -i k3d-webhooks-server-0 ctr -n k8s.io images import -
+}
+
+garantir_imagem_no_no() { # imagem
+  local imagem=$1 log
+  imagem_no_no "$imagem" && return 0
+  if ! docker image inspect "$imagem" >/dev/null 2>&1; then
+    aviso "imagem $imagem nao existe no host: baixando..."
+    docker pull "$imagem" >/dev/null 2>&1 || {
+      falha "nao consegui baixar $imagem (internet/DNS?)"
       return 1
     }
   fi
-  k3d image import rancher/mirrored-pause:3.6 -c webhooks >/dev/null 2>&1 || {
-    falha "k3d image import da imagem pause"
+  aviso "imagem $imagem ausente no no: importando..."
+  log="$RUN/import-${imagem//\//_}.log"
+  if ! importar_imagem_no_no "$imagem" > "$log" 2>&1; then
+    falha "import de $imagem no no (veja $log)"
     return 1
-  }
-  ok "imagem base importada"
+  fi
+  if imagem_no_no "$imagem"; then
+    ok "imagem $imagem importada"
+  else
+    falha "import de $imagem disse sucesso, mas a imagem nao esta no no"
+    return 1
+  fi
+}
+
+garantir_pause() {
+  garantir_imagem_no_no rancher/mirrored-pause:3.6
+}
+
+garantir_imagens_sistema() {
+  # Com o disco acima de 85% o kubelet faz coleta de imagens: depois de um
+  # reboot o no pode ficar sem coredns/local-path/metrics e os pods nem criam
+  # sandbox. Reimporta do host (baixando se preciso) o que os deployments usam.
+  local imagem falhou=0
+  while read -r imagem; do
+    [ -n "$imagem" ] || continue
+    garantir_imagem_no_no "$imagem" || falhou=1
+  done < <(kubectl get deploy -n kube-system \
+    -o jsonpath='{range .items[*]}{.spec.template.spec.containers[*].image}{"\n"}{end}' 2>/dev/null)
+  # Pods presos em ImagePullBackOff/ContainerCreating voltam sozinhos, mas
+  # recriar acelera.
+  kubectl delete pod -n kube-system --field-selector=status.phase=Pending \
+    --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  if [ "$falhou" = 1 ]; then
+    aviso "alguma imagem do kube-system falhou; o cluster pode ficar degradado"
+  fi
+  return 0
 }
 
 garantir_imagem_app() { # imagem
@@ -297,13 +336,8 @@ garantir_imagem_app() { # imagem
     falha "imagem $imagem nao existe no host: docker build -t $imagem ."
     return 1
   fi
-  aviso "imagem $imagem sumiu do no (reboot): reimportando..."
-  k3d image import "$imagem" -c webhooks >/dev/null 2>&1 || {
-    falha "k3d image import $imagem"
-    return 1
-  }
+  garantir_imagem_no_no "$imagem" || return 1
   REIMPORTOU_IMAGEM=1
-  ok "imagem reimportada"
 }
 
 subir() {
@@ -326,6 +360,7 @@ subir() {
     garantir_no_k3d || return 1
     imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"
     garantir_pause || return 1
+    garantir_imagens_sistema
     REIMPORTOU_IMAGEM=0
     garantir_imagem_app "$imagem" || return 1
     if [ "$REIMPORTOU_IMAGEM" = 1 ]; then

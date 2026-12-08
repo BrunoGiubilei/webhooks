@@ -71,8 +71,20 @@ class ProcessadorWebhook {
 
         // Aqui entra o efeito de dominio do evento (ESTOQUE movimenta saldo...).
         // Evento sem handler devolve "sem regra de dominio" e nao vai para a DLT.
-        String response = despachante.processar(
-                new ContextoEvento(empresa, erp, evento, inseridos.get(0)), body);
+        String response;
+        try {
+            response = despachante.processar(
+                    new ContextoEvento(empresa, erp, evento, inseridos.get(0)), body);
+        } catch (EventoDuplicadoException erroDuplicado) {
+            // O handler detectou antes de escrever: a transacao segue valida e
+            // o status 5 e gravado no mesmo commit (nada de retry/DLT).
+            System.out.printf("duplicado de negocio no handler: %s%n", erroDuplicado.getMessage());
+            jdbc.update("""
+                    UPDATE webhook SET status = 5, response = ?, atualizado_em = now()
+                    WHERE id = ?
+                    """, erroDuplicado.getMessage(), inseridos.get(0));
+            return ResultadoWebhook.DUPLICADO;
+        }
 
         jdbc.update("""
                 UPDATE webhook SET status = 3, response = ?, atualizado_em = now()

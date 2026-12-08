@@ -53,6 +53,9 @@ webhooks/
     │   ├── ProcessadorWebhook.java   (@Service @Transactional; idempotência; status 2/3/5)
     │   ├── DespachanteEventos.java   (roteia o evento para o handler pelo código)
     │   ├── ProcessadorEstoque.java   (handler ESTOQUE: lock, ledger, saldo, flag de negativo)
+    │   ├── MovimentadorEstoque.java  (nucleo compartilhado de movimento: lock, ledger, saldo)
+    │   ├── ProcessadorProdutos.java / ProcessadorNotaFiscal.java / ProcessadorVendas.java
+    │   │                            (handlers dos eventos de negocio)
     │   ├── RegistradorFalha.java     (status 4 em REQUIRES_NEW, chamado pelo recoverer)
     │   ├── WebhookProperties.java    (@ConfigurationProperties("webhook") validado)
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)

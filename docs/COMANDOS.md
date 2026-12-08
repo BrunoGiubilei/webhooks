@@ -340,6 +340,18 @@ curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/
 curl -s $AUTH localhost:8080/api/estoque
 curl -s $AUTH 'localhost:8080/api/estoque/movimentacoes?limite=5'
 
+# eventos de negocio: PRODUTOS (upsert), NOTA_FISCAL (entrada), VENDAS (baixa)
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"PRODUTOS","body":"{\"sku\":\"QM-300\",\"nome\":\"Queijo 300g\",\"unidade\":\"UN\"}"}'
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"NOTA_FISCAL","body":"{\"numero\":\"NF-1\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":10}]}"}'
+curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
+  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-1\",\"cliente\":\"Fulano\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":2}]}"}'
+# reenviar o mesmo numero de pedido: vira status 5 (duplicado de negocio), sem baixar de novo
+
+docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, empresa_id, numero, status FROM pedido ORDER BY id DESC LIMIT 3'
+docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT * FROM item_pedido ORDER BY id DESC LIMIT 3'
+
 # usuarios do console (ADMIN): senha em texto vira BCrypt no servidor
 curl -s $AUTH localhost:8080/api/usuarios
 curl -s $AUTH -X POST localhost:8080/api/usuarios -H 'Content-Type: application/json' \

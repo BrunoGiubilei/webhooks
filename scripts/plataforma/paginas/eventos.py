@@ -36,6 +36,48 @@ def corpo_estoque() -> str:
     )
 
 
+def corpo_produtos() -> str:
+    """O ERP cadastra/atualiza o produto (upsert por empresa + sku)."""
+    return json.dumps(
+        {
+            "sku": "QM-500",
+            "codbarras": "7891234567890",
+            "nome": "Queijo Minas 500g",
+            "unidade": "UN",
+            "ativo": True,
+        },
+        indent=2,
+    )
+
+
+def corpo_nota_fiscal() -> str:
+    """Entrada de estoque dos itens da nota (produtos ja cadastrados)."""
+    return json.dumps(
+        {
+            "numero": "NF-1234",
+            "deposito": "01",
+            "itens": [
+                {"sku": "QM-500", "quantidade": 10},
+                {"sku": "QM-500", "quantidade": 2},
+            ],
+        },
+        indent=2,
+    )
+
+
+def corpo_vendas() -> str:
+    """Pedido de venda: grava pedido/itens e baixa o estoque (numero unico)."""
+    return json.dumps(
+        {
+            "numero": f"P-{uuid.uuid4().hex[:8]}",
+            "cliente": "Cliente de estudo",
+            "deposito": "01",
+            "itens": [{"sku": "QM-500", "quantidade": 2}],
+        },
+        indent=2,
+    )
+
+
 EVENTO_PADRAO = "VENDAS"
 
 
@@ -53,7 +95,7 @@ def opcoes_da_api():
 
 
 def campos_do_envio():
-    """Empresa/ERP do cadastro de clientes e evento conhecido (permite novo)."""
+    """Empresa/ERP do cadastro de clientes e evento do catalogo ativo (travado)."""
     clientes, eventos, erro = opcoes_da_api()
     if erro:
         st.warning(
@@ -120,6 +162,13 @@ def render():
         st.session_state["body_texto"] = corpo_falha()
     if c3.button("Body de estoque"):
         st.session_state["body_texto"] = corpo_estoque()
+    c4, c5, c6 = st.columns(3)
+    if c4.button("Body de produtos"):
+        st.session_state["body_texto"] = corpo_produtos()
+    if c5.button("Body de nota fiscal"):
+        st.session_state["body_texto"] = corpo_nota_fiscal()
+    if c6.button("Body de vendas"):
+        st.session_state["body_texto"] = corpo_vendas()
 
     body_texto = st.text_area(
         "Body",

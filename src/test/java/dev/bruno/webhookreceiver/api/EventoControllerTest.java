@@ -63,6 +63,16 @@ class EventoControllerTest {
     }
 
     @Test
+    void opcoesDelegamParaORepositorio() {
+        var esperado = new OpcoesEventos(
+                List.of("QueijosFrescoLTDA"), List.of("QFERP"), List.of("VENDAS"),
+                List.of(new OpcaoCliente("QueijosFrescoLTDA", "QFERP")));
+        when(repositorio.opcoes()).thenReturn(esperado);
+
+        assertThat(controller.opcoes()).isEqualTo(esperado);
+    }
+
+    @Test
     void eventoInexistente_retorna404() {
         when(repositorio.detalhar(7)).thenReturn(Optional.empty());
 

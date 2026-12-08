@@ -24,7 +24,7 @@ os.environ.setdefault("CONSOLE_SENHA", "admin123")
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-PAGINAS = ("inicio", "eventos", "dados", "dlt", "clientes")
+PAGINAS = ("inicio", "eventos", "dados", "dlt", "clientes", "cadastros")
 
 
 def testar_pagina(nome: str):

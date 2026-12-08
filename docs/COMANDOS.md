@@ -308,12 +308,28 @@ curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/
 # clientes e segredo por cliente (ADMIN)
 curl -s $AUTH localhost:8080/api/clientes
 curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
+  -d '{"empresa":"empresaA","erp":"PROTHEUS","ativo":true}'      # sem segredo: a API gera e mostra uma vez
+curl -s $AUTH -X POST localhost:8080/api/clientes -H 'Content-Type: application/json' \
   -d '{"empresa":"empresaA","erp":"PROTHEUS","segredo":"segredo-do-cliente-A","ativo":true}'
 curl -s $AUTH -X PUT localhost:8080/api/clientes/1 -H 'Content-Type: application/json' \
   -d '{"segredo":"segredo-rotacionado","ativo":true}'
+
+# cadastros do modelo ERP (leitura autenticada; POST/PUT so ADMIN)
+curl -s $AUTH localhost:8080/api/cadastros/empresas
+curl -s $AUTH localhost:8080/api/cadastros/erps
+curl -s $AUTH localhost:8080/api/cadastros/eventos
+curl -s $AUTH localhost:8080/api/cadastros/depositos
+curl -s $AUTH -X POST localhost:8080/api/cadastros/empresas -H 'Content-Type: application/json' \
+  -d '{"nome":"empresaNova","cnpj":"12.345.678/0001-90","permitirEstoqueNegativo":true,"ativo":true}'
+curl -s $AUTH -X POST localhost:8080/api/cadastros/eventos -H 'Content-Type: application/json' \
+  -d '{"codigo":"DEVOLUCAO","nome":"Devolucao","descricao":"","ativo":true}'
+curl -s $AUTH -X PUT localhost:8080/api/cadastros/eventos/5 -H 'Content-Type: application/json' \
+  -d '{"codigo":"DEVOLUCAO","nome":"Devolucao","descricao":"","ativo":false}'   # some do seletor
+curl -s $AUTH -X POST localhost:8080/api/cadastros/depositos -H 'Content-Type: application/json' \
+  -d '{"empresaId":1,"codigo":"02","nome":"Secundario","ativo":true}'
 ```
 
-- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
+- Paginas: Início, Gerar eventos, Eventos recebidos, DLT, Cadastros (ADMIN), Clientes (ADMIN) e Métricas (reaproveita `scripts/painel.py` sem refatorar).
 - Segredo da entrada: cliente ativo por `(empresa, ERP)` tem precedência; sem cliente, vale `webhook.segredo` enquanto `webhook.exigir-cliente=false` (`WEBHOOK_EXIGIR_CLIENTE=true` faz desconhecido virar 401).
 - `POST /api/simulacao` inicia um agendador no servidor que publica eventos pelo mesmo `ServicoRecebimento` do receptor (resolve o segredo do cliente, assina e manda no Kafka); `DELETE` para. Uma simulação por vez (409).
 - `GET /api/dlt` le `webhooks-dlt` por posição (`assign`, sem entrar no grupo do processador); `POST /api/dlt/{particao}-{offset}/reprocessar` republica na origem. A mensagem original não é apagada.

@@ -12,4 +12,12 @@ class ClienteRepositorioTest {
         assertThat(ClienteRepositorio.mascarar("abc")).isEqualTo("****");
         assertThat(ClienteRepositorio.mascarar(null)).isEqualTo("****");
     }
+
+    @Test
+    void segredoGeradoTem64HexEDifereACadaChamada() {
+        String primeiro = ClienteRepositorio.gerarSegredo();
+
+        assertThat(primeiro).hasSize(64).matches("[0-9a-f]{64}");
+        assertThat(primeiro).isNotEqualTo(ClienteRepositorio.gerarSegredo());
+    }
 }

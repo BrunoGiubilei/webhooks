@@ -53,7 +53,7 @@ webhooks/
     │   ├── ResultadoWebhook.java     (enum do resultado: sucesso/reentrega/duplicado/falha)
     │   ├── MetricasWebhook.java      (counter webhook.eventos{resultado})
     │   ├── AssinaturaHmac.java       (HMAC compartilhado com o console)
-    │   └── api/                     (API do console: eventos, DLT, simulacao, envio e clientes)
+    │   └── api/                     (API do console: eventos, DLT, simulacao, envio, clientes e cadastros)
     ├── main/resources/application.yml
     ├── main/resources/application-local.yml (perfil local: show-details e endpoint prometheus)
     ├── main/resources/db/migration/  (Flyway: V1 = schema que existia antes, V2 = modelo ERP vivo)

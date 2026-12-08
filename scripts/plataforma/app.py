@@ -20,7 +20,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from plataforma import comum  # noqa: E402
-from plataforma.paginas import clientes, dados, dlt, eventos, inicio  # noqa: E402
+from plataforma.paginas import cadastros, clientes, dados, dlt, eventos, inicio  # noqa: E402
 
 RAIZ = SCRIPTS.parent
 
@@ -67,6 +67,7 @@ secoes = {
 }
 if "ADMIN" in perfis:
     secoes["Administração"] = [
+        st.Page(cadastros.render, title="Cadastros", icon="🗂️", url_path="cadastros"),
         st.Page(clientes.render, title="Clientes", icon="🔑", url_path="clientes"),
     ]
 

@@ -62,9 +62,8 @@ def campos_do_envio():
         "Evento",
         eventos,
         index=eventos.index(EVENTO_PADRAO) if EVENTO_PADRAO in eventos else 0,
-        accept_new_options=True,
         key="envio_evento",
-        help="Lista os eventos ja vistos; digite um novo quando o ERP criar um tipo novo.",
+        help="Travado no catalogo ativo: crie ou reative o evento na pagina Cadastros.",
     )
     return empresa, erp, evento
 

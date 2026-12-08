@@ -1,7 +1,9 @@
 package dev.bruno.webhookreceiver.api;
 
+import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,12 +18,14 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Cadastro de clientes e leitura do segredo HMAC usado na entrada.
  *
- * <p>Desde a V2, cliente referencia os cadastros empresa/erp por FK; o console
- * continua vendo os nomes (join) e a API aceita texto na criacao (o cadastro e
- * criado sob demanda ate a fase 3 trazer os seletores).
+ * <p>Desde a V2, cliente referencia os cadastros empresa/erp por FK: criar um
+ * cliente exige que empresa e ERP existam (tela de Cadastros). O console
+ * continua vendo os nomes pelo join.
  */
 @Repository
 public class ClienteRepositorio {
+
+    private static final SecureRandom ALEATORIO = new SecureRandom();
 
     private static final String CONSULTA = """
             SELECT c.id, e.nome AS empresa, r.codigo AS erp, c.ativo, c.segredo,
@@ -71,13 +75,16 @@ public class ClienteRepositorio {
                 .findFirst();
     }
 
-    public ClienteResumo criar(PedidoCliente pedido) {
-        long empresaId = resolverEmpresa(pedido.empresa().trim());
-        long erpId = resolverErp(pedido.erp().trim());
+    public ClienteCriado criar(PedidoCliente pedido) {
+        long empresaId = exigirEmpresa(pedido.empresa().trim());
+        long erpId = exigirErp(pedido.erp().trim());
+        // Sem segredo no pedido, a API gera: o usuario recebe uma vez e nao
+        // precisa inventar/colar um valor (padrao de API key).
+        String segredo = pedido.segredo() == null ? gerarSegredo() : pedido.segredo();
         var params = new MapSqlParameterSource()
                 .addValue("empresaId", empresaId)
                 .addValue("erpId", erpId)
-                .addValue("segredo", pedido.segredo())
+                .addValue("segredo", segredo)
                 .addValue("ativo", pedido.ativo());
         try {
             Long id = jdbc.queryForObject(
@@ -87,7 +94,7 @@ public class ClienteRepositorio {
                     RETURNING id
                     """,
                     params, Long.class);
-            return buscar(id).orElseThrow();
+            return new ClienteCriado(buscar(id).orElseThrow(), segredo);
         } catch (DuplicateKeyException erro) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "cliente ja cadastrado: " + pedido.empresa() + "/" + pedido.erp());
@@ -118,27 +125,34 @@ public class ClienteRepositorio {
     }
 
     /**
-     * Cadastro criado sob demanda na criacao do cliente. O upsert com RETURNING
-     * e atomico: duas requisicoes concorrentes com o mesmo nome nao duplicam.
+     * Cadastro obrigatorio desde a fase 3: a tela de Clientes usa os seletores
+     * de Cadastros, entao criar empresa/ERP sob demanda esconderia o fluxo.
      */
-    private long resolverEmpresa(String nome) {
-        return jdbc.queryForObject(
-                """
-                INSERT INTO empresa (nome) VALUES (:nome)
-                ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome
-                RETURNING id
-                """,
-                Map.of("nome", nome), Long.class);
+    private long exigirEmpresa(String nome) {
+        return jdbc.query(
+                        "SELECT id FROM empresa WHERE nome = :nome",
+                        Map.of("nome", nome), (rs, n) -> rs.getLong(1))
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "empresa nao cadastrada: " + nome + " (cadastre em Cadastros)"));
     }
 
-    private long resolverErp(String codigo) {
-        return jdbc.queryForObject(
-                """
-                INSERT INTO erp (codigo, nome) VALUES (:codigo, :codigo)
-                ON CONFLICT (codigo) DO UPDATE SET codigo = EXCLUDED.codigo
-                RETURNING id
-                """,
-                Map.of("codigo", codigo), Long.class);
+    private long exigirErp(String codigo) {
+        return jdbc.query(
+                        "SELECT id FROM erp WHERE codigo = :codigo",
+                        Map.of("codigo", codigo), (rs, n) -> rs.getLong(1))
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "ERP nao cadastrado: " + codigo + " (cadastre em Cadastros)"));
+    }
+
+    /** 32 bytes em hex. O HMAC precisa do valor original, entao nao e hash: um cofre guardaria. */
+    public static String gerarSegredo() {
+        byte[] bytes = new byte[32];
+        ALEATORIO.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
     }
 
     /** Mostra so o comeco e o fim: o suficiente para identificar, nao para usar. */

@@ -29,7 +29,7 @@ public class ClienteController {
     }
 
     @PostMapping
-    public ResponseEntity<ClienteResumo> criar(@Valid @RequestBody PedidoCliente pedido) {
+    public ResponseEntity<ClienteCriado> criar(@Valid @RequestBody PedidoCliente pedido) {
         return ResponseEntity.status(HttpStatus.CREATED).body(repositorio.criar(pedido));
     }
 

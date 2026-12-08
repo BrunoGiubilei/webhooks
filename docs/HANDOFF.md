@@ -7,7 +7,7 @@
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 37 no total (controller, contexto, `ServicoRecebimento`, processador, métricas, API do console e transações). `transacao/ExemploTransacaoTest` precisa do Postgres no ar.
+4. Testes: 38 no total (controller, contexto, `ServicoRecebimento`, processador, métricas, API do console e transações). `transacao/ExemploTransacaoTest` precisa do Postgres no ar.
 5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
@@ -140,13 +140,14 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
 - **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as paginas com AppTest.
 - **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por cliente (`cliente`, `SegredoService`, mascarado na API). `webhook.exigir-cliente=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global.
-- **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` passou a devolver `clientes`) e os eventos ja vistos; Evento aceita um tipo novo. Sem a API, cai em campos livres.
+- **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` devolve `clientes`) e o **catálogo de eventos ativos** (travado, sem digitar tipo novo; inativado desaparece). Sem a API, cai em campos livres (evento no padrão VENDAS).
 - Comandos: `docs/COMANDOS.md`, secao "Plataforma do cliente". `scripts/plataforma.sh {subir|parar|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 
 ## Modelo ERP vivo (plano em `~/.opencode/plan/modelo-erp-vivo.md`)
 
 - **Fase 1 (08/12): feita** — `ServicoRecebimento` (resolve o segredo, confere/gera HMAC e publica no Kafka) extraído do `WebhookController`; `POST /api/webhooks` autenticado recebe `{empresa, erp, evento, body}` e assina no servidor; o console e o `SimulacaoServico` usam o mesmo caminho (o console não conhece mais `WEBHOOK_SEGREDO`). Testes: `./mvnw test` 37/37 e `teste_smoke.py` 7/7.
 - **Fase 2 (08/12): feita** — Flyway com `spring-boot-starter-flyway` + `flyway-database-postgresql`; `V1` documenta o schema antigo e `V2` cria o modelo ERP com backfill e seeds; `db/init` removido do repo e do `docker-compose.yml`. Banco de dev migrado com baseline 1 + V2 (2 clientes preservados, 5628 webhooks intactos). Próxima: fase 3 (catálogos e administração).
+- **Fase 3 (08/12): feita** — API `/api/cadastros/{empresas,erps,eventos,depositos}` (leitura autenticada, escrita ADMIN) e página "Cadastros" no console; criar empresa cria o depósito `01 - Principal` na mesma transação; "Gerar eventos" trava o evento no catálogo ativo; Clientes usa seletores de empresa/ERP e o segredo pode ser gerado pela API (mostrado uma vez). Próxima: fase 4 (headers do Kafka).
 
 ## Armadilhas já encontradas
 

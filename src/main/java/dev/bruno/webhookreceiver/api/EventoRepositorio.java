@@ -109,7 +109,8 @@ public class EventoRepositorio {
         return new OpcoesEventos(
                 distintos("SELECT DISTINCT empresa FROM webhook ORDER BY empresa"),
                 distintos("SELECT DISTINCT erp FROM webhook ORDER BY erp"),
-                distintos("SELECT DISTINCT evento FROM webhook ORDER BY evento"),
+                // O seletor de envio e travado no catalogo: evento inativo desaparece.
+                distintos("SELECT codigo FROM evento WHERE ativo ORDER BY codigo"),
                 jdbc.query(
                         """
                         SELECT e.nome AS empresa, r.codigo AS erp

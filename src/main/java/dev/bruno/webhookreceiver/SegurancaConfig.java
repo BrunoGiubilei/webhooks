@@ -35,6 +35,8 @@ public class SegurancaConfig {
                         sessao.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(autoriza -> autoriza
                         .requestMatchers("/api/clientes/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/cadastros/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/cadastros/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/dlt/*/reprocessar").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())

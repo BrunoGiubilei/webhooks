@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class SimulacaoServico {
 
-    private static final String ERP = "PROTHEUS";
+    private static final String ERP = "erp-exemplo";
     private static final String EVENTO = "VENDAS";
     private static final int TAMANHO_POOL_DUPLICADOS = 500;
 

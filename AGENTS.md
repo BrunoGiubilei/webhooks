@@ -5,11 +5,11 @@
 
 ## O que é este projeto
 
-Projeto de **estudo prático** do Bruno (dev com 15+ anos, Java backend, filas de webhook, integrações ERP/Protheus, Python/Streamlit), usado como **centralizador de estudos de ferramentas de backend**: Kafka, Spring Boot, PostgreSQL, Kubernetes, CI/CD, GCP e observabilidade.
+Projeto de **estudo prático** do Bruno (dev com 15+ anos, Java backend, filas de webhook, integrações ERP, Python/Streamlit), usado como **centralizador de estudos de ferramentas de backend**: Kafka, Spring Boot, PostgreSQL, Kubernetes, CI/CD, GCP e observabilidade.
 
 O objetivo NÃO é entregar um produto. É o Bruno **aprender fazendo** e conseguir **explicar com segurança** cada decisão. Ele conhece a teoria de Kafka, mas nunca a usou na prática; também estuda Spring Boot, JUnit/Mockito, GCP, Dataflow, Spanner, Datadog e Kubernetes.
 
-O sistema: receptor de webhooks (Spring Boot) que valida assinatura HMAC-SHA256, publica no Kafka com chave `empresa_erp_evento`, e um consumidor idempotente que registra cada evento em PostgreSQL (tabela `webhook`, status 1–5). É uma reimplementação com Kafka do sistema que ele construiu na UP Vendas (tabela como fila + daemon + FIFO + flock).
+O sistema: receptor de webhooks (Spring Boot) que valida assinatura HMAC-SHA256, publica no Kafka com chave `empresa_erp_evento`, e um consumidor idempotente que registra cada evento em PostgreSQL (tabela `webhook`, status 1–5). É uma reimplementação com Kafka do sistema que ele construiu no sistema legado (tabela como fila + daemon + FIFO + flock).
 
 ## Como ajudar o Bruno (importante)
 
@@ -35,7 +35,7 @@ webhooks/
 ├── AGENTS.md / CLAUDE.md        <- este arquivo (e o ponteiro para o Claude Code)
 ├── docs/
 │   ├── HANDOFF.md               <- estado atual, decisões, próximo passo (LEIA PRIMEIRO)
-│   ├── ESTUDOS.md               <- história UP Vendas, comparação com Kafka, GCP, observabilidade, respostas-chave
+│   ├── ESTUDOS.md               <- história do sistema legado, comparação com Kafka, GCP, observabilidade, respostas-chave
 │   └── COMANDOS.md              <- comandos de terminal de cada tarefa
 ├── docker-compose.yml           <- Kafka (apache/kafka:3.9.0) + Postgres 16
 ├── scripts/testar-webhooks.sh   <- 6 cenários de teste via curl

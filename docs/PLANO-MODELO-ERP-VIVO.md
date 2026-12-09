@@ -24,13 +24,13 @@ Banco (só duas tabelas):
 Usuários do console em `application.yml` (`console.usuarios`, memória). Não existe produto, estoque,
 movimentação nem catálogo de eventos.
 
-Cliente cadastrado no ambiente: `QueijosFrescoLTDA / QFERP` (ativo, segredo próprio).
+Cliente cadastrado no ambiente: `empresa-exemplo / erp-exemplo` (ativo, segredo próprio).
 
 ### Por que deu 401
 
 `SegredoService.buscar()` dá precedência ao segredo do cliente cadastrado. O console assina o body com
-`WEBHOOK_SEGREDO` (global). Ao escolher `QueijosFrescoLTDA/QFERP` no seletor novo, a assinatura passou a
-ser comparada com o segredo do QFERP -> 401. O segredo do cliente é mascarado na API de propósito: o
+`WEBHOOK_SEGREDO` (global). Ao escolher `empresa-exemplo/erp-exemplo` no seletor novo, a assinatura passou a
+ser comparada com o segredo da integração -> 401. O segredo do cliente é mascarado na API de propósito: o
 console não tem como assinar por conta própria.
 
 ## 3. Decisões tomadas (respostas do Bruno)
@@ -264,7 +264,7 @@ Eventos do catálogo sem handler de domínio: registra `response = "sem regra de
   `SegredoService`, assina e usa o mesmo serviço de recebimento. O console nunca vê segredo.
 - `comum.enviar_webhook` passa a chamar a API (some o `assinar`/`SEGREDO` do console).
 - `SimulacaoServico` usa o mesmo serviço em vez de HTTP para si mesma (elimina o mesmo problema latente).
-- Teste: enviar pela tela com `QueijosFrescoLTDA/QFERP` retorna 202; `./mvnw test`; smoke test.
+- Teste: enviar pela tela com `empresa-exemplo/erp-exemplo` retorna 202; `./mvnw test`; smoke test.
 - Aceite: nenhum 401 ao gerar evento para cliente cadastrado.
 
 ### Fase 2 - Flyway + schema novo
@@ -344,7 +344,7 @@ Eventos do catálogo sem handler de domínio: registra `response = "sem regra de
 
 ## 9. Critério de pronto (visão final)
 
-Um evento ESTOQUE enviado pelo console para `QueijosFrescoLTDA/QFERP` atualiza o saldo do produto no
+Um evento ESTOQUE enviado pelo console para `empresa-exemplo/erp-exemplo` atualiza o saldo do produto no
 depósito, grava a movimentação com saldo anterior/novo, aparece no histórico do console, não duplica no
 reenvio, respeita a flag de negativo da empresa e, se falhar, fica auditável em `webhook` (status 4),
 na DLT e no reprocessamento.

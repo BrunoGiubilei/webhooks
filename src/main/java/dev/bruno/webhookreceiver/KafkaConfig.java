@@ -26,7 +26,7 @@ class KafkaConfig {
 
     /**
      * Retry bloqueante: a partição espera, preservando a ordem por chave (mesma
-     * garantia do fifo_empresa_erp_evento da UP Vendas). Esgotadas as tentativas,
+     * garantia do fifo_empresa_erp_evento do sistema legado). Esgotadas as tentativas,
      * o DeadLetterPublishingRecoverer publica em webhooks-dlt com a mesma chave
      * e adiciona headers com origem (tópico/partição/offset) e a exceção.
      */

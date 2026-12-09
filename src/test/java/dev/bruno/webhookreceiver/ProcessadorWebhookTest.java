@@ -30,7 +30,7 @@ import org.springframework.jdbc.core.RowMapper;
 class ProcessadorWebhookTest {
 
     private static final String EMPRESA = "empresaX";
-    private static final String ERP = "PROTHEUS";
+    private static final String ERP = "erp-exemplo";
     private static final String EVENTO = "VENDAS";
     private static final String BODY = "{\"pedido\":1001}";
 

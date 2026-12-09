@@ -11,7 +11,7 @@ INSERT INTO webhook_teste (id, empresa, erp, evento, hash_body, request, respons
                            kafka_offset, criado_em, atualizado_em)
 SELECT g,
        'empresa' || chr(65 + floor(x.empresa * 5)::int),
-       CASE WHEN x.erp < 0.5 THEN 'PROTHEUS' ELSE 'BLING' END,
+       CASE WHEN x.erp < 0.5 THEN 'erp-exemplo' ELSE 'erp-outro' END,
        (ARRAY['VENDAS', 'ESTOQUE', 'PRODUTOS', 'NOTA_FISCAL'])[1 + floor(x.evento * 4)::int],
        md5(g::text) || md5((g * 7)::text),
        '{"seq":' || g || '}',

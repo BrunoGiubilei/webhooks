@@ -28,33 +28,33 @@ class WebhookControllerTest {
 
     @Test
     void eventoAceito_retorna202() {
-        when(recebimento.receber("empresaX", "PROTHEUS", "VENDAS", BODY, "assinatura"))
+        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura"))
                 .thenReturn(ServicoRecebimento.Resultado.ACEITO);
 
         ResponseEntity<Void> resposta =
-                controller.receber("assinatura", "empresaX", "PROTHEUS", "VENDAS", BODY);
+                controller.receber("assinatura", "empresaX", "erp-exemplo", "VENDAS", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     }
 
     @Test
     void assinaturaInvalida_retorna401() {
-        when(recebimento.receber("empresaX", "PROTHEUS", "VENDAS", BODY, "assinatura-falsa"))
+        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura-falsa"))
                 .thenReturn(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
 
         ResponseEntity<Void> resposta =
-                controller.receber("assinatura-falsa", "empresaX", "PROTHEUS", "VENDAS", BODY);
+                controller.receber("assinatura-falsa", "empresaX", "erp-exemplo", "VENDAS", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test
     void segredoDesconhecido_retorna401() {
-        when(recebimento.receber("empresaX", "PROTHEUS", "VENDAS", BODY, "qualquer"))
+        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "qualquer"))
                 .thenReturn(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
 
         ResponseEntity<Void> resposta =
-                controller.receber("qualquer", "empresaX", "PROTHEUS", "VENDAS", BODY);
+                controller.receber("qualquer", "empresaX", "erp-exemplo", "VENDAS", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }

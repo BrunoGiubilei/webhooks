@@ -37,27 +37,27 @@ class ServicoRecebimentoTest {
 
     @Test
     void assinaturaValida_publicaComChaveComposta() throws Exception {
-        when(segredos.buscar("empresaX", "PROTHEUS")).thenReturn(Optional.of(SEGREDO));
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
 
         var resultado = servico.receber(
-                "empresaX", "PROTHEUS", "VENDAS", BODY, AssinaturaHmac.assinar(SEGREDO, BODY));
+                "empresaX", "erp-exemplo", "VENDAS", BODY, AssinaturaHmac.assinar(SEGREDO, BODY));
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ACEITO);
         var registro = capturarEnvio();
         assertThat(registro.topic()).isEqualTo("webhooks");
-        assertThat(registro.key()).isEqualTo("empresaX_PROTHEUS_VENDAS");
+        assertThat(registro.key()).isEqualTo("empresaX_erp-exemplo_VENDAS");
         assertThat(registro.value()).isEqualTo(BODY);
         assertThat(header(registro, "empresa")).isEqualTo("empresaX");
-        assertThat(header(registro, "erp")).isEqualTo("PROTHEUS");
+        assertThat(header(registro, "erp")).isEqualTo("erp-exemplo");
         assertThat(header(registro, "evento")).isEqualTo("VENDAS");
     }
 
     @Test
     void assinaturaInvalida_naoPublica() {
-        when(segredos.buscar("empresaX", "PROTHEUS")).thenReturn(Optional.of(SEGREDO));
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
 
         var resultado =
-                servico.receber("empresaX", "PROTHEUS", "VENDAS", BODY, "assinatura-falsa");
+                servico.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura-falsa");
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
         verifyNoInteractions(kafka);
@@ -65,11 +65,11 @@ class ServicoRecebimentoTest {
 
     @Test
     void bodyAdulteradoDepoisDeAssinado_naoPublica() throws Exception {
-        when(segredos.buscar("empresaX", "PROTHEUS")).thenReturn(Optional.of(SEGREDO));
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
         String assinatura = AssinaturaHmac.assinar(SEGREDO, BODY);
 
         var resultado = servico.receber(
-                "empresaX", "PROTHEUS", "VENDAS", "{\"produto\":\"Y\"}", assinatura);
+                "empresaX", "erp-exemplo", "VENDAS", "{\"produto\":\"Y\"}", assinatura);
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
         verifyNoInteractions(kafka);
@@ -77,9 +77,9 @@ class ServicoRecebimentoTest {
 
     @Test
     void segredoDesconhecido_naoPublica() {
-        when(segredos.buscar("empresaX", "PROTHEUS")).thenReturn(Optional.empty());
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.empty());
 
-        var resultado = servico.receber("empresaX", "PROTHEUS", "VENDAS", BODY, "qualquer");
+        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "qualquer");
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
         verifyNoInteractions(kafka);
@@ -87,23 +87,23 @@ class ServicoRecebimentoTest {
 
     @Test
     void envioPelaApi_assinaComOSegredoDaIntegracaoSemExigirAssinaturaExterna() {
-        when(segredos.buscar("QueijosFrescoLTDA", "QFERP")).thenReturn(Optional.of(SEGREDO));
+        when(segredos.buscar("empresa-exemplo", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
 
-        var resultado = servico.enviar("QueijosFrescoLTDA", "QFERP", "ESTOQUE", BODY);
+        var resultado = servico.enviar("empresa-exemplo", "erp-exemplo", "ESTOQUE", BODY);
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ACEITO);
         var registro = capturarEnvio();
-        assertThat(registro.key()).isEqualTo("QueijosFrescoLTDA_QFERP_ESTOQUE");
-        assertThat(header(registro, "empresa")).isEqualTo("QueijosFrescoLTDA");
-        assertThat(header(registro, "erp")).isEqualTo("QFERP");
+        assertThat(registro.key()).isEqualTo("empresa-exemplo_erp-exemplo_ESTOQUE");
+        assertThat(header(registro, "empresa")).isEqualTo("empresa-exemplo");
+        assertThat(header(registro, "erp")).isEqualTo("erp-exemplo");
         assertThat(header(registro, "evento")).isEqualTo("ESTOQUE");
     }
 
     @Test
     void envioPelaApi_semIntegracaoEmModoEstrito_naoPublica() {
-        when(segredos.buscar("empresaB", "BLING")).thenReturn(Optional.empty());
+        when(segredos.buscar("empresaB", "erp-exemplo")).thenReturn(Optional.empty());
 
-        var resultado = servico.enviar("empresaB", "BLING", "VENDAS", BODY);
+        var resultado = servico.enviar("empresaB", "erp-exemplo", "VENDAS", BODY);
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
         verifyNoInteractions(kafka);

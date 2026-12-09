@@ -65,39 +65,39 @@ enviar() {
 # ---------------------------------------------------------------------------
 titulo "1. Evento válido (espera 202)"
 BODY="{\"produto\":\"X\",\"data\":\"$(agora)\"}"
-enviar 202 "$(assinar "$BODY")" empresaX PROTHEUS VENDAS "$BODY"
+enviar 202 "$(assinar "$BODY")" empresaX erp-exemplo VENDAS "$BODY"
 
 # ---------------------------------------------------------------------------
 titulo "2. Assinatura inválida (espera 401)"
 BODY="{\"produto\":\"X\",\"data\":\"$(agora)\"}"
-enviar 401 "assinatura-falsa-123" empresaX PROTHEUS VENDAS "$BODY"
+enviar 401 "assinatura-falsa-123" empresaX erp-exemplo VENDAS "$BODY"
 
 # ---------------------------------------------------------------------------
 titulo "3. Sem o header de assinatura (espera 400)"
 BODY="{\"produto\":\"X\",\"data\":\"$(agora)\"}"
-enviar 400 "-" empresaX PROTHEUS VENDAS "$BODY"
+enviar 400 "-" empresaX erp-exemplo VENDAS "$BODY"
 
 # ---------------------------------------------------------------------------
 titulo "4. Body alterado depois de assinado (espera 401)"
 BODY_ORIGINAL="{\"produto\":\"X\",\"valor\":10,\"data\":\"$(agora)\"}"
 ASSINATURA="$(assinar "$BODY_ORIGINAL")"
 BODY_ADULTERADO="${BODY_ORIGINAL/\"valor\":10/\"valor\":9999}"
-enviar 401 "$ASSINATURA" empresaX PROTHEUS VENDAS "$BODY_ADULTERADO"
+enviar 401 "$ASSINATURA" empresaX erp-exemplo VENDAS "$BODY_ADULTERADO"
 
 # ---------------------------------------------------------------------------
 titulo "5. Mesmo evento enviado duas vezes (hoje aceita as duas: 202 e 202)"
 echo "   (quando tivermos idempotência, o segundo vira 'duplicado', como seu status 5)"
 BODY="{\"pedido\":1001,\"data\":\"$(agora)\"}"
 ASSINATURA="$(assinar "$BODY")"
-enviar 202 "$ASSINATURA" empresaX BLING NOTA_FISCAL "$BODY"
-enviar 202 "$ASSINATURA" empresaX BLING NOTA_FISCAL "$BODY"
+enviar 202 "$ASSINATURA" empresaX erp-exemplo NOTA_FISCAL "$BODY"
+enviar 202 "$ASSINATURA" empresaX erp-exemplo NOTA_FISCAL "$BODY"
 
 # ---------------------------------------------------------------------------
 titulo "6. Rajada: 9 eventos em 3 chaves diferentes (espera 202 em todos)"
 echo "   Olhe o console da aplicação: a mesma chave deve cair sempre na mesma partição,"
 echo "   com offsets crescentes."
 for i in 1 2 3; do
-  for chave in "empresaX PROTHEUS VENDAS" "empresaY BLING ESTOQUE" "empresaZ PROTHEUS PRODUTOS"; do
+  for chave in "empresaX erp-exemplo VENDAS" "empresaY erp-exemplo ESTOQUE" "empresaZ erp-exemplo PRODUTOS"; do
     read -r empresa erp evento <<<"$chave"
     BODY="{\"seq\":$i,\"empresa\":\"$empresa\",\"data\":\"$(agora)\"}"
     enviar 202 "$(assinar "$BODY")" "$empresa" "$erp" "$evento" "$BODY"

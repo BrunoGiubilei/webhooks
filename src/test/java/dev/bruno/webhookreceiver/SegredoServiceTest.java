@@ -24,23 +24,23 @@ class SegredoServiceTest {
 
     @Test
     void usaOSegredoDaIntegracaoQuandoExiste() {
-        when(integracoes.segredoAtivo("empresaA", "PROTHEUS")).thenReturn(Optional.of("segredo-da-integracao"));
+        when(integracoes.segredoAtivo("empresaA", "erp-exemplo")).thenReturn(Optional.of("segredo-da-integracao"));
 
-        assertThat(servico(false).buscar("empresaA", "PROTHEUS")).contains("segredo-da-integracao");
-        assertThat(servico(true).buscar("empresaA", "PROTHEUS")).contains("segredo-da-integracao");
+        assertThat(servico(false).buscar("empresaA", "erp-exemplo")).contains("segredo-da-integracao");
+        assertThat(servico(true).buscar("empresaA", "erp-exemplo")).contains("segredo-da-integracao");
     }
 
     @Test
     void semIntegracao_caiNoSegredoGlobalQuandoNaoEEstrito() {
-        when(integracoes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
+        when(integracoes.segredoAtivo("empresaB", "erp-exemplo")).thenReturn(Optional.empty());
 
-        assertThat(servico(false).buscar("empresaB", "BLING")).contains("segredo-global");
+        assertThat(servico(false).buscar("empresaB", "erp-exemplo")).contains("segredo-global");
     }
 
     @Test
     void semIntegracao_emModoEstrito_retornaVazio() {
-        when(integracoes.segredoAtivo("empresaB", "BLING")).thenReturn(Optional.empty());
+        when(integracoes.segredoAtivo("empresaB", "erp-exemplo")).thenReturn(Optional.empty());
 
-        assertThat(servico(true).buscar("empresaB", "BLING")).isEmpty();
+        assertThat(servico(true).buscar("empresaB", "erp-exemplo")).isEmpty();
     }
 }

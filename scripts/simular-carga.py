@@ -164,7 +164,7 @@ def main() -> int:
     parser.add_argument("--segundos", type=int, default=60, help="0 = roda ate Ctrl+C")
     parser.add_argument("--empresas", type=int, default=3, help="quantidade de empresas")
     parser.add_argument("--evento", default="VENDAS")
-    parser.add_argument("--erp", default="PROTHEUS")
+    parser.add_argument("--erp", default="erp-exemplo")
     parser.add_argument("--pct-duplicado", type=int, default=13)
     parser.add_argument("--pct-falha", type=int, default=2)
     parser.add_argument("--sem-falhas", action="store_true", help="nao envia eventos que falham")

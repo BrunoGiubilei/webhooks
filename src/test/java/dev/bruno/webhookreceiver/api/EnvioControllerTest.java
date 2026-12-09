@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 class EnvioControllerTest {
 
     private static final PedidoEnvio PEDIDO =
-            new PedidoEnvio("QueijosFrescoLTDA", "QFERP", "ESTOQUE", "{\"sku\":\"QM-500\"}");
+            new PedidoEnvio("empresa-exemplo", "erp-exemplo", "ESTOQUE", "{\"sku\":\"QM-500\"}");
 
     @Mock
     private ServicoRecebimento recebimento;
@@ -34,7 +34,7 @@ class EnvioControllerTest {
 
     @Test
     void aceito_retorna202() {
-        when(recebimento.enviar("QueijosFrescoLTDA", "QFERP", "ESTOQUE", "{\"sku\":\"QM-500\"}"))
+        when(recebimento.enviar("empresa-exemplo", "erp-exemplo", "ESTOQUE", "{\"sku\":\"QM-500\"}"))
                 .thenReturn(ServicoRecebimento.Resultado.ACEITO);
 
         var resposta = controller.enviar(PEDIDO);
@@ -44,7 +44,7 @@ class EnvioControllerTest {
 
     @Test
     void integracaoDesconhecida_retorna404() {
-        when(recebimento.enviar("QueijosFrescoLTDA", "QFERP", "ESTOQUE", "{\"sku\":\"QM-500\"}"))
+        when(recebimento.enviar("empresa-exemplo", "erp-exemplo", "ESTOQUE", "{\"sku\":\"QM-500\"}"))
                 .thenReturn(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
 
         assertThatThrownBy(() -> controller.enviar(PEDIDO))

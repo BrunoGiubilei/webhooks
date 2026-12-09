@@ -27,7 +27,7 @@
 
 | Decisão | Por quê (explicação para defender a escolha) |
 |---|---|
-| Chave Kafka = `empresa_erp_evento` | Mesma chave -> mesma partição -> ordem garantida por chave. Equivale ao `fifo_empresa_erp_evento` da UP Vendas. |
+| Chave Kafka = `empresa_erp_evento` | Mesma chave -> mesma partição -> ordem garantida por chave. Equivale ao `fifo_empresa_erp_evento` do sistema legado. |
 | Headers `empresa`/`erp`/`evento` além da chave | A chave continua decidindo a partição (ordem), mas `split("_")` quebra com "_" no nome. O header carrega o valor exato; mensagem antiga (sem header) cai no split. |
 | Efeito de domínio via `ProcessadorEvento` + `DespachanteEventos` | Um handler por evento (mapa código -> bean). Evento sem handler não é erro nem vai para a DLT: registra "sem regra de dominio" e segue. `VENDAS` entra depois sem tocar no processador. |
 | `SELECT ... FOR UPDATE` no saldo | A ordem do Kafka é por chave; dois eventos do mesmo produto podem vir de partições diferentes. O lock na linha de `estoque` serializa, e saldo + ledger mudam na mesma transação. |
@@ -42,7 +42,7 @@
 | Idempotência por `UNIQUE (kafka_particao, kafka_offset)` + `ON CONFLICT DO NOTHING` | Identidade técnica da mensagem no Kafka. Reentrega não cria linha nova. |
 | Duplicado de negócio por `hash_body` + `status = 3` | O ERP pode reenviar o mesmo evento (offsets diferentes). A linha nova é gravada como **status 5**, nada é apagado (auditoria). Só conta como duplicado se o anterior teve **sucesso**: se deu erro, o reenvio é legítimo. |
 | Registro + processamento na mesma transação (`@Transactional`) | Se algo falha, o insert some junto (rollback) e o Kafka reentrega. Atomicidade real porque o efeito colateral também é no banco. |
-| Tabela passa de "fila" (UP Vendas) para "registro + controle de idempotência" | Kafka cuida do transporte (buffer, ordem, entrega, escala); o banco cuida do estado: status por mensagem, auditoria, reprocessamento seletivo, base do dashboard. |
+| Tabela passa de "fila" (sistema legado) para "registro + controle de idempotência" | Kafka cuida do transporte (buffer, ordem, entrega, escala); o banco cuida do estado: status por mensagem, auditoria, reprocessamento seletivo, base do dashboard. |
 | `ProcessadorWebhook` separado do listener | Transação por proxy do Spring fica num `@Service`; regra de negócio testável com Mockito. |
 | Índice parcial `WHERE status IN (1, 4)` | Mantém o índice pequeno (a maioria das linhas fica em 3 ou 5). |
 | Retry **bloqueante** (`DefaultErrorHandler` + `FixedBackOff`) | Preserva a ordem por chave (partição espera), que é requisito do domínio. Contraponto: head-of-line blocking — uma mensagem ruim atrasa as outras da mesma partição. |
@@ -73,7 +73,7 @@
 | Deploy por parâmetro `DEPLOY` + `not { changeRequest() }` | No Pipeline job simples o `GIT_BRANCH` nem sempre é preenchido, então `when { branch 'main' }` pulava o deploy. Parâmetro é explícito e permite rodar o build sem publicar; em Multibranch Pipeline o `when { branch }` seria o certo. |
 | Smoke test no pipeline via `port-forward` | Prova que a versão publicada responde de verdade (assinatura válida/inválida, header ausente, rajada), não só que o pod ficou Ready. O `trap` mata o port-forward mesmo se o script falhar. |
 
-Significado dos status (igual à UP Vendas): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
+Significado dos status (igual ao sistema legado): **1** pendente, **2** iniciado, **3** sucesso, **4** erro, **5** cancelado (duplicado). Nada é apagado; request e response ficam na tabela.
 
 ## Esquema do banco (Flyway, `src/main/resources/db/migration/`)
 

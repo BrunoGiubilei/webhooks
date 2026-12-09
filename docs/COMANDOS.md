@@ -57,7 +57,7 @@ BODY='{"falhar":true,"data":"2026-12-01T00:00:00Z"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
 curl -i -X POST http://localhost:8080/webhooks \
   -H 'Content-Type: application/json' \
-  -H "X-Signature: $SIG" -H 'X-Empresa: empresaFalha' -H 'X-Erp: PROTHEUS' -H 'X-Evento: VENDAS' \
+  -H "X-Signature: $SIG" -H 'X-Empresa: empresaFalha' -H 'X-Erp: erp-exemplo' -H 'X-Evento: VENDAS' \
   -d "$BODY"
 
 # 2) ver as 3 tentativas e o registro do status 4 no log da app
@@ -179,7 +179,7 @@ BODY='{"produto":"X","data":"2026-12-01T00:00:00Z"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
 curl -i -X POST http://localhost:8080/webhooks \
   -H 'Content-Type: application/json' \
-  -H "X-Signature: $SIG" -H 'X-Empresa: empresaX' -H 'X-Erp: PROTHEUS' -H 'X-Evento: VENDAS' \
+  -H "X-Signature: $SIG" -H 'X-Empresa: empresaX' -H 'X-Erp: erp-exemplo' -H 'X-Evento: VENDAS' \
   -d "$BODY"
 ```
 
@@ -331,14 +331,14 @@ curl -s $AUTH -X DELETE localhost:8080/api/simulacao
 
 # envio de webhook pelo console: a API assina com o segredo da integração
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\"}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\"}"}'
 
 # integrações e segredo por integração (ADMIN)
 curl -s $AUTH localhost:8080/api/integracoes
 curl -s $AUTH -X POST localhost:8080/api/integracoes -H 'Content-Type: application/json' \
-  -d '{"empresa":"empresaA","erp":"PROTHEUS","ativo":true}'      # sem segredo: a API gera e mostra uma vez
+  -d '{"empresa":"empresaA","erp":"erp-exemplo","ativo":true}'      # sem segredo: a API gera e mostra uma vez
 curl -s $AUTH -X POST localhost:8080/api/integracoes -H 'Content-Type: application/json' \
-  -d '{"empresa":"empresaA","erp":"PROTHEUS","segredo":"segredo-da-integracao-A","ativo":true}'
+  -d '{"empresa":"empresaA","erp":"erp-exemplo","segredo":"segredo-da-integracao-A","ativo":true}'
 curl -s $AUTH -X PUT localhost:8080/api/integracoes/1 -H 'Content-Type: application/json' \
   -d '{"segredo":"segredo-rotacionado","ativo":true}'
 
@@ -361,21 +361,21 @@ curl -s $AUTH -X POST localhost:8080/api/produtos -H 'Content-Type: application/
   -d '{"empresaId":1,"sku":"QM-500","codbarras":"7891234567890","nome":"Queijo Minas 500g"}'
 curl -s $AUTH 'localhost:8080/api/produtos?empresaId=1'
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\",\"deposito\":\"01\",\"tipo\":\"ENTRADA\",\"quantidade\":12}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"ESTOQUE","body":"{\"sku\":\"QM-500\",\"deposito\":\"01\",\"tipo\":\"ENTRADA\",\"quantidade\":12}"}'
 curl -s $AUTH localhost:8080/api/estoque
 curl -s $AUTH 'localhost:8080/api/estoque/movimentacoes?limite=5'
 
 # eventos de negocio: PRODUTOS (upsert), NOTA_FISCAL (entrada), VENDAS (baixa)
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"PRODUTOS","body":"{\"sku\":\"QM-300\",\"nome\":\"Queijo 300g\",\"unidade\":\"UN\"}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"PRODUTOS","body":"{\"sku\":\"QM-300\",\"nome\":\"Queijo 300g\",\"unidade\":\"UN\"}"}'
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"NOTA_FISCAL","body":"{\"numero\":\"NF-1\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":10}]}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"NOTA_FISCAL","body":"{\"numero\":\"NF-1\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":10}]}"}'
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-1\",\"cliente\":\"Fulano\",\"clienteDocumento\":\"529.982.247-25\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":2}]}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"VENDAS","body":"{\"numero\":\"P-1\",\"cliente\":\"Fulano\",\"clienteDocumento\":\"529.982.247-25\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":2}]}"}'
 # reenviar o mesmo numero de pedido: vira status 5 (duplicado de negocio), sem baixar de novo
 # VENDAS sem clienteDocumento: 422 na borda do console; no modo estrito a DLT recebe o evento
 curl -s $AUTH -X POST localhost:8080/api/webhooks -H 'Content-Type: application/json' \
-  -d '{"empresa":"QueijosFrescoLTDA","erp":"QFERP","evento":"VENDAS","body":"{\"numero\":\"P-2\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":1}]}"}'
+  -d '{"empresa":"empresa-exemplo","erp":"erp-exemplo","evento":"VENDAS","body":"{\"numero\":\"P-2\",\"deposito\":\"01\",\"itens\":[{\"sku\":\"QM-500\",\"quantidade\":1}]}"}'
 
 docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, empresa_id, numero, cliente, cliente_id FROM pedido ORDER BY id DESC LIMIT 3'
 docker compose exec -T postgres psql -U webhooks -d webhooks -c 'SELECT id, nome, documento, status FROM cliente_final ORDER BY id DESC LIMIT 5'

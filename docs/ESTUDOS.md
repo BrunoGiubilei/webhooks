@@ -10,18 +10,18 @@ explicar em voz alta. O "como operar" fica em `COMANDOS.md`/`PLAYBOOK.md`; aqui 
 CI/CD (Jenkins, Bitbucket Pipelines, Spinnaker), GCP (Pub/Sub, Dataflow, Spanner),
 Datadog/observabilidade, JUnit/Mockito, REST/JSON, Streamlit.
 
-**Base prática:** 15+ anos de dev, Java backend, sistema de webhooks em produção (UP Vendas),
-integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
+**Base prática:** 15+ anos de dev, Java backend, sistema de webhooks em produção (sistema legado),
+integrações ERP, Python/Streamlit/PostgreSQL, SQL.
 
 ---
 
 # Parte 1 — Do negócio ao Kafka
 
-## História principal: sistema de webhooks da UP Vendas
+## História principal: sistema de webhooks legado
 
 - Servlet REST recebe o POST, valida assinatura HMAC-SHA256 do body (um timestamp no body torna
   cada assinatura única) e grava na tabela `webhook` (PostgreSQL) com empresa/ERP, tipo de evento
-  (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (PROTHEUS/BLING...).
+  (PRODUTOS/ESTOQUE/VENDAS/NOTA FISCAL) e ERP (erp-exemplo...).
 - Status: 1 pendente, 2 iniciado, 3 sucesso, 4 erro, 5 cancelado (duplicado). Nada é apagado;
   request e response ficam na tabela. Retentativa com coluna de agendamento.
 - Um `.jar` (daemon) em outra VM, acionado por cron/.service a cada minuto: `--verificar-fila`
@@ -35,9 +35,9 @@ integrações ERP (Protheus, Bling), Python/Streamlit/PostgreSQL, SQL.
 - Limite de tentativas / poison message -> resolvido com DLT + status 4.
 - Ordem ao devolver um evento antigo à fila -> Kafka garante ordem por chave na partição.
 
-## UP Vendas x Kafka
+## Sistema legado x Kafka
 
-| UP Vendas | Este projeto (Kafka) |
+| Sistema legado | Este projeto (Kafka) |
 |---|---|
 | Tabela `webhook` como fila | Kafka como fila (buffer, ordem, entrega) |
 | FIFO por chave `fifo_empresa_erp_evento` | Chave da mensagem -> mesma partição -> ordem por chave |
@@ -67,7 +67,7 @@ mensagem, mas pode duplicar. Por isso o consumidor precisa ser idempotente."
 
 **Chave, partição e ordem:** a chave `empresa_erp_evento` decide a partição (hash), e ordem só
 existe **dentro** da partição. Mesma chave = mesma partição = ordem por chave; chaves diferentes
-processam em paralelo. É o equivalente do FIFO da UP Vendas. Cuidado: dois eventos do mesmo
+processam em paralelo. É o equivalente do FIFO do sistema legado. Cuidado: dois eventos do mesmo
 produto podem ter chaves diferentes (empresas diferentes) -> a ordem do Kafka **não** protege o
 saldo; o lock no banco protege.
 
@@ -82,7 +82,7 @@ continua igual porque é ela que decide a partição. O recoverer da DLT preserv
 originais; ao reprocessar da DLT, republique com eles (menos os `kafka_dlt-*`).
 
 **Retry bloqueante x tópico de retry:** bloqueante (backoff no consumidor) preserva a ordem por
-chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. Na UP Vendas a
+chave mas segura a partição; tópico de retry libera a partição mas perde a ordem. No sistema legado a
 ordem por chave era requisito.
 
 **Mensagem envenenada (retry + DLQ + status 4, implementado):** "Uma mensagem que sempre falha

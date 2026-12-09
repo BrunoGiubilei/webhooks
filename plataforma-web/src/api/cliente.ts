@@ -43,3 +43,8 @@ export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T
   if (resposta.status === 204) return undefined as T
   return (await resposta.json()) as T
 }
+
+/** Mensagem pronta para a tela: a do ErroApi quando existe, outra quando e falha de rede. */
+export function mensagemDeErro(erro: unknown): string {
+  return erro instanceof ErroDaApi ? erro.message : 'Não foi possível falar com a API'
+}

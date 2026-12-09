@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: planejado, nada implementado. Decisão de stack ainda aberta (recomendação abaixo).
+Status: fase 0 e fase 1 concluídas em 08/12. Próxima: fase 2 (páginas de leitura).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -96,7 +96,7 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 
 **Pronto quando:** o `/v3/api-docs` responde e o console atual continua funcionando.
 
-### Fase 1 — esqueleto + login + layout
+### Fase 1 — esqueleto + login + layout (feita em 08/12)
 - `npm create vite@latest plataforma-web -- --template react-ts`.
 - Layout com menu lateral (uma rota por página do Streamlit), tema claro/escuro.
 - `api.ts`: base URL, credenciais, tratamento de `ErroApi` (mostrar `mensagem`, não o JSON cru).

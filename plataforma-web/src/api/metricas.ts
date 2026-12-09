@@ -17,7 +17,7 @@ export interface SnapshotMetricas {
  *   webhook_eventos_total{resultado="sucesso",} 12.0
  * Filtra pelo nome exato (o startsWith evita pegar _created e afins).
  */
-function extrairSeries(
+export function extrairSeries(
   texto: string,
   nome: string,
   rotulo: string,

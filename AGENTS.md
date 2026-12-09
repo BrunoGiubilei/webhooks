@@ -78,5 +78,8 @@ O schema é versionado pelo Flyway em `src/main/resources/db/migration/`: `V1__s
 - Mensagens de commit: **imperativo, específicas, sem acento**, um commit por ideia (ex.: `Segredo HMAC configuravel via webhook.segredo (env WEBHOOK_SEGREDO)`).
 - Nomes de domínio em português (empresa, erp, evento, assinatura, chave). Classes de infraestrutura seguem o padrão Spring.
 - **Nunca commitar segredo real.** O valor `troque-isto` é apenas padrão de desenvolvimento; produção usa a variável de ambiente `WEBHOOK_SEGREDO`.
+- **Planos de trabalho ficam versionados no repositório**: sempre salvar em `docs/PLANO-<assunto>.md`
+  (nunca em `~/.opencode/plan/`, que não é versionado). Ao concluir uma fase do plano, marcar no
+  próprio arquivo ou registrar no `docs/HANDOFF.md`.
 - `app.log`, `target/` ficam no `.gitignore`.
 - Testes: `./mvnw test`. Depois de qualquer mudança no fluxo, rodar também `./scripts/testar-webhooks.sh` com a app no ar.

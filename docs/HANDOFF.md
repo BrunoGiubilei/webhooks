@@ -129,7 +129,7 @@ Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (u
 
 ## PRÓXIMO PASSO
 
-Plano de estudo e modelo ERP vivo completos (fases 1–7). Próximo passo natural: publicar a versão nova no k3d pelo Jenkins (`DEPLOY` marcado) e usar o sistema pelo console. Depois, continuar a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`): fases 0 (OpenAPI, 28 paths) e 1 (SPA React `plataforma-web/`: login Basic lendo `/api/sessao`, layout com menu, tema, páginas vazias) feitas em 08/12; próxima é a fase 2 (páginas de leitura).
+Plano de estudo e modelo ERP vivo completos (fases 1–7). Próximo passo natural: publicar a versão nova no k3d pelo Jenkins (`DEPLOY` marcado) e usar o sistema pelo console. Depois, continuar a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`): fases 0 (OpenAPI, 28 paths), 1 (SPA React `plataforma-web/`: login Basic lendo `/api/sessao`, layout com menu, tema, páginas vazias) e 2 (eventos recebidos com filtros/paginação/detalhe, DLT com reprocessamento, estoque saldo/ledger, integrações e estado da simulação) feitas em 08/12; próxima é a fase 3 (páginas de escrita).
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 

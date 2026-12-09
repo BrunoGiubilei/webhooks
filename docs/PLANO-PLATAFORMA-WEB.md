@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fase 0 e fase 1 concluídas em 08/12. Próxima: fase 2 (páginas de leitura).
+Status: fases 0–2 concluídas em 08/12. Próxima: fase 3 (páginas de escrita).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -105,7 +105,7 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 **Estudar:** TypeScript básico, componente/props/estado, `fetch`, `useEffect` x TanStack Query.
 **Pronto quando:** loga, lê `/api/sessao` e navega entre páginas vazias.
 
-### Fase 2 — páginas de leitura
+### Fase 2 — páginas de leitura (feita em 08/12)
 - Eventos: lista com filtros (status, empresa, ERP, evento, texto), paginação, detalhe.
 - DLT: lista de mensagens e botão de reprocessar (ADMIN).
 - Simulação: estado atual (métricas enviados/aceitos/erros).

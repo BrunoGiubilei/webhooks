@@ -23,3 +23,11 @@ export interface EstadoSimulacao {
 export function consultarSimulacao(): Promise<EstadoSimulacao> {
   return api<EstadoSimulacao>('/api/simulacao')
 }
+
+export function iniciarSimulacao(pedido: PedidoSimulacao): Promise<EstadoSimulacao> {
+  return api<EstadoSimulacao>('/api/simulacao', { method: 'POST', body: JSON.stringify(pedido) })
+}
+
+export function pararSimulacao(): Promise<EstadoSimulacao> {
+  return api<EstadoSimulacao>('/api/simulacao', { method: 'DELETE' })
+}

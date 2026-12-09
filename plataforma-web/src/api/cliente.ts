@@ -40,8 +40,9 @@ export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T
     throw new ErroDaApi(resposta.status, mensagem)
   }
 
-  if (resposta.status === 204) return undefined as T
-  return (await resposta.json()) as T
+  // 202/204 podem vir sem corpo: só tenta JSON quando ha texto.
+  const texto = await resposta.text()
+  return (texto ? JSON.parse(texto) : undefined) as T
 }
 
 /** Mensagem pronta para a tela: a do ErroApi quando existe, outra quando e falha de rede. */

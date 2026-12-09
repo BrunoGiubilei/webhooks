@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fases 0–4 concluídas em 08/12. Próxima: fase 5 (testes e CI do front).
+Status: fases 0–5 concluídas em 08/12. Próxima: fase 6 (empacotamento no jar).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -131,7 +131,7 @@ desligado sem perder consulta.
 **Estudar:** parsing de OpenMetrics, Recharts, polling x WebSocket.
 **Pronto quando:** o painel mostra as mesmas séries do `painel.py`.
 
-### Fase 5 — testes e CI
+### Fase 5 — testes e CI (feita em 08/12)
 - Vitest + Testing Library para componentes/hooks; Playwright para login, enviar evento,
   filtrar, reprocessar DLT.
 - Jenkins: stage `npm ci && npm run test && npm run build` antes do `./mvnw package`.

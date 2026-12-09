@@ -91,8 +91,8 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 ### Fase 0 — contrato pronto (agora)
 - [x] `ErroApi` padronizado em toda a API (TratadorErros com catch-all).
 - [x] `springdoc-openapi` 3.2.1 + `/v3/api-docs` acessível no perfil local (28 paths, Swagger UI em `/swagger-ui.html`).
-- [ ] Decidir: SPA na mesma origem (recomendado) ou nginx separado.
-- [ ] Decidir: Basic (fase 1) e quando migrar para sessão/JWT.
+- [x] Decidido (08/12): SPA servida pelo Spring Boot (`src/main/resources/static`) no estudo; nginx só em produção.
+- [x] Decidido (08/12): HTTP Basic nas fases 1–3; sessão/JWT na fase 4.
 
 **Pronto quando:** o `/v3/api-docs` responde e o console atual continua funcionando.
 
@@ -150,13 +150,12 @@ desligado sem perder consulta.
 - Streamlit continua útil como laboratório de scripts (`painel.py`, `simular-carga.py`).
 - Regra: só apagar uma página quando a equivalente estiver testada na SPA.
 
-## Decisões pendentes (para escolher com o Bruno)
+## Decisões tomadas (08/12)
 
-1. **React x Vue x HTMX** — recomendação: React+TS se o objetivo é mercado; HTMX se o objetivo é
-   velocidade de estudo.
-2. **SPA no Spring Boot x nginx** — recomendação: Spring Boot no estudo, nginx em produção.
-3. **Basic x sessão/JWT** — recomendação: Basic nas fases 1–3, sessão na fase 4.
-4. **Gráficos** — Recharts para começar; ECharts se precisar de séries grandes.
+1. **Front:** React 19 + TypeScript + Vite.
+2. **Origem:** SPA dentro do Spring Boot (`static/`) no estudo; nginx só em produção.
+3. **Auth:** HTTP Basic nas fases 1–3; sessão/JWT na fase 4.
+4. **Gráficos:** Recharts para começar; ECharts se precisar de séries grandes (a decidir na fase 4).
 
 ## Como explicar isso em voz alta
 

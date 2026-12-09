@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fases 0–5 concluídas em 08/12. Próxima: fase 6 (empacotamento no jar).
+Status: fases 0–6 concluídas em 08/12. Próxima: fase 7 (aposentar o Streamlit, ou não).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -139,7 +139,7 @@ desligado sem perder consulta.
 **Estudar:** testes de front, mock de API (MSW), Playwright.
 **Pronto quando:** o pipeline falha se o front quebrar.
 
-### Fase 6 — empacotamento e deploy
+### Fase 6 — empacotamento e deploy (feita em 08/12)
 - Copiar `dist/` para `src/main/resources/static` no `process-resources` do Maven (ou estágio
   separado no Jenkins) e seguir o deploy atual no k3d.
 - Opcional: Dockerfile do front com nginx.

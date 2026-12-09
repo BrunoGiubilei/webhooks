@@ -7,7 +7,7 @@
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 98 no total (controller, contexto, `ServicoRecebimento`, processador, estoque/eventos/usuários com Postgres, métricas, API do console, tratamento de erros, transações e o proxy de métricas). `ExemploTransacaoTest`, `ProcessadorEstoqueTest`, `ProcessadorEventosTest` e `UsuarioRepositorioTest` precisam do Postgres no ar.
+4. Testes: 101 no total (controller, contexto, `ServicoRecebimento`, processador, estoque/eventos/usuários com Postgres, métricas, API do console, tratamento de erros, transações, proxy de métricas e fallback da SPA). No front: 18 do Vitest e 4 do Playwright. `ExemploTransacaoTest`, `ProcessadorEstoqueTest`, `ProcessadorEventosTest` e `UsuarioRepositorioTest` precisam do Postgres no ar.
 5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
@@ -129,7 +129,7 @@ Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (u
 
 ## PRÓXIMO PASSO
 
-Plano de estudo e modelo ERP vivo completos (fases 1–7). Próximo passo natural: publicar a versão nova no k3d pelo Jenkins (`DEPLOY` marcado) e usar o sistema pelo console. Depois, continuar a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`): fases 0 (OpenAPI, 28 paths), 1 (SPA React `plataforma-web/`), 2 (telas de leitura), 3 (telas de escrita), 4 (painel de métricas com Recharts lendo `/api/metricas/prometheus`, proxy autenticado do scrape) e 5 (Vitest + Testing Library 18/18, Playwright 4/4 e stage `Front` no Jenkins rodando Node em container) feitas em 08/12; próxima é a fase 6 (empacotar o `dist/` no jar e deploy).
+Plano de estudo e modelo ERP vivo completos (fases 1–7). Próximo passo natural: publicar a versão nova no k3d pelo Jenkins (`DEPLOY` marcado) e usar o sistema pelo console. Depois, continuar a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`): fases 0 a 6 feitas em 08/12 (OpenAPI; SPA React `plataforma-web/`; telas de leitura e escrita; painel de métricas; testes de front e e2e; SPA embutida no jar pelo profile `-Pweb` e servida pelo pod no k3d com fallback de rotas). Próxima é a fase 7 (aposentar o Streamlit página a página, ou manter como laboratório de scripts).
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 

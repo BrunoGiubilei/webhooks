@@ -30,6 +30,16 @@ test('envia um evento pelo console', async ({ page }) => {
   await expect(page.getByText('202 - evento aceito')).toBeVisible()
 })
 
+test('dispara um cenário multi-evento', async ({ page }) => {
+  await page.getByRole('link', { name: 'Gerar eventos' }).click()
+  await page.getByRole('tab', { name: 'Cenário multi-evento' }).click()
+  await page.getByRole('button', { name: 'Fluxo completo (sequencial)' }).click()
+  await expect(page.getByLabel('Evento do item 1')).toHaveValue('PRODUTOS')
+  await page.getByRole('button', { name: 'Disparar 4 eventos' }).click()
+  // Sequencial: 4 chamadas HTTP aceitas pelo console (o processamento é assíncrono).
+  await expect(page.getByText('202 aceito')).toHaveCount(4)
+})
+
 test('reprocessa uma mensagem da DLT', async ({ page }) => {
   await page.getByRole('link', { name: 'DLT' }).click()
   await expect(page.getByRole('heading', { name: 'DLT (dead letter topic)' })).toBeVisible()

@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fases 0–2 concluídas em 08/12. Próxima: fase 3 (páginas de escrita).
+Status: fases 0–3 concluídas em 08/12. Próxima: fase 4 (painel de métricas).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -115,7 +115,7 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 **Pronto quando:** todas as telas de leitura do Streamlit têm equivalente e o streamlit pode ser
 desligado sem perder consulta.
 
-### Fase 3 — páginas de escrita
+### Fase 3 — páginas de escrita (feita em 08/12)
 - Gerar eventos (um webhook e simulação de carga).
 - Cadastros (empresa/ERP/evento/depósito), Produtos, Clientes finais, Usuários, Integrações.
 - Feedback de sucesso/erro por `ErroApi`; confirmação em operação destrutiva.

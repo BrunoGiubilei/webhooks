@@ -5,7 +5,7 @@
 #   ./scripts/plataforma.sh start            # k3d (se existir) ou app local
 #   ./scripts/plataforma.sh start --local    # forca Spring Boot local (perfil local)
 #   ./scripts/plataforma.sh start --cluster  # forca app no k3d
-#   ./scripts/plataforma.sh stop             # derruba app e infra
+#   ./scripts/plataforma.sh stop             # derruba app/infra e limpa recursos docker sem uso
 #   ./scripts/plataforma.sh status           # o que esta no ar + links
 #
 # PIDs e logs ficam em .run/ (ignorado pelo git).
@@ -89,7 +89,16 @@ esperar_http() { # url segundos
   return 1
 }
 
-modo_padrao() { tem_contexto_k3d && echo cluster || echo local; }
+modo_padrao() {
+  # Contexto no kubeconfig sozinho nao basta: se os containers do k3d foram
+  # removidos (ex.: limpeza total do Docker), o contexto fica orfao e o start
+  # falharia. Sem o no, a unica coisa que da para subir e a app local.
+  if tem_contexto_k3d && docker inspect k3d-webhooks-server-0 >/dev/null 2>&1; then
+    echo cluster
+  else
+    echo local
+  fi
+}
 
 modo_atual() {
   # O modo em que o ambiente esta de fato no ar; o padrao so vale se nada roda.
@@ -277,7 +286,16 @@ importar_imagem_no_no() { # imagem
   # O `k3d image import` pode falhar e ainda imprimir "Successfully imported"
   # (tar com blob quebrado); o caminho direto devolve o erro do ctr e o
   # resultado e conferido por imagem_no_no em garantir_imagem_no_no.
-  docker save "$1" | docker exec -i k3d-webhooks-server-0 ctr -n k8s.io images import -
+  #
+  # Imagem multi-arch: o docker save grava o INDEX com todas as plataformas,
+  # mas o host so tem os blobs da plataforma local; o ctr tenta importar o
+  # index inteiro e morre com "content digest ...: not found". --platform
+  # exporta so a plataforma que realmente existe aqui.
+  local plataforma args=(save)
+  plataforma="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$1" 2>/dev/null)"
+  [ -n "$plataforma" ] && args+=(--platform "$plataforma")
+  args+=("$1")
+  docker "${args[@]}" | docker exec -i k3d-webhooks-server-0 ctr -n k8s.io images import -
 }
 
 garantir_imagem_no_no() { # imagem
@@ -319,21 +337,45 @@ garantir_imagens_sistema() {
   done < <(kubectl get deploy -n kube-system \
     -o jsonpath='{range .items[*]}{.spec.template.spec.containers[*].image}{"\n"}{end}' 2>/dev/null)
   # Pods presos em ImagePullBackOff/ContainerCreating voltam sozinhos, mas
-  # recriar acelera.
+  # recriar acelera. ImagePullBackOff nao e fased Pending (o pod fica Running):
+  # depois de importar a imagem, apagar o pod faz o kubelet tentar de novo ja.
   kubectl delete pod -n kube-system --field-selector=status.phase=Pending \
     --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl get pods -n kube-system \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].state.waiting.reason}{"\n"}{end}' 2>/dev/null |
+    while read -r pod motivo; do
+      case "$motivo" in
+        *ImagePull*|*ErrImage*) kubectl delete pod -n kube-system "$pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true ;;
+      esac
+    done
   if [ "$falhou" = 1 ]; then
     aviso "alguma imagem do kube-system falhou; o cluster pode ficar degradado"
   fi
   return 0
 }
 
+construir_imagem_app() { # imagem
+  # "Do zero" de verdade: depois de uma limpeza do Docker a imagem da app nao
+  # existe em lugar nenhum. O jar e a imagem sao refeitos aqui (o Dockerfile
+  # espera target/*.jar).
+  local imagem=$1 perfis=()
+  if [ -d plataforma-web/dist ]; then
+    perfis=(-Pweb)
+  else
+    aviso "plataforma-web/dist ausente: a imagem sobe sem a SPA (apenas a API)"
+    aviso "para embutir a interface: cd plataforma-web && npm ci && npm run build"
+  fi
+  aviso "imagem $imagem ausente: construindo (mvn package + docker build)..."
+  ./mvnw -q -DskipTests package "${perfis[@]}" || { falha "maven package"; return 1; }
+  docker build -t "$imagem" . || { falha "docker build -t $imagem ."; return 1; }
+  ok "imagem $imagem construida"
+}
+
 garantir_imagem_app() { # imagem
   local imagem=$1
   imagem_no_no "$imagem" && return 0
   if ! docker image inspect "$imagem" >/dev/null 2>&1; then
-    falha "imagem $imagem nao existe no host: docker build -t $imagem ."
-    return 1
+    construir_imagem_app "$imagem" || return 1
   fi
   garantir_imagem_no_no "$imagem" || return 1
   REIMPORTOU_IMAGEM=1
@@ -353,15 +395,27 @@ subir() {
   fi
 
   passo 2/4 "Aplicacao Spring Boot (modo $modo)"
-  local jar imagem
+  local jar imagem tag atual perfis=()
   if [ "$modo" = cluster ]; then
     if rodando "$RUN/app.pid"; then parar_pid app; fi
     garantir_no_k3d || return 1
-    imagem="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    # A tag e o commit do checkout: a imagem que o start garante e a do codigo
+    # que esta aqui, nao uma tag antiga que sobrou no Deployment.
+    tag="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
+    imagem="webhook-receiver:$tag"
+    atual="$(kubectl get deployment webhook-receiver -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null)"
+    if [ -n "$atual" ] && [ "$atual" != "$imagem" ]; then
+      aviso "deployment aponta $atual; o start vai usar $imagem (HEAD do checkout)"
+    fi
     garantir_pause || return 1
     garantir_imagens_sistema
     REIMPORTOU_IMAGEM=0
     garantir_imagem_app "$imagem" || return 1
+    if [ -n "$atual" ] && [ "$atual" != "$imagem" ]; then
+      kubectl set image deployment/webhook-receiver app="$imagem" >/dev/null \
+        && ok "deployment atualizado para $imagem" \
+        || { falha "kubectl set image deployment/webhook-receiver app=$imagem"; return 1; }
+    fi
     if [ "$REIMPORTOU_IMAGEM" = 1 ]; then
       kubectl delete pod -l app=webhook-receiver --ignore-not-found --wait=false >/dev/null 2>&1 || true
     fi
@@ -409,7 +463,12 @@ subir() {
     if rodando "$RUN/app.pid"; then
       aviso "app local ja rodando"
     else
-      if ! ./mvnw -q -DskipTests package; then falha "maven package"; return 1; fi
+      if [ -d plataforma-web/dist ]; then
+        perfis=(-Pweb)
+      else
+        aviso "plataforma-web/dist ausente: jar sem a SPA (apenas a API)"
+      fi
+      if ! ./mvnw -q -DskipTests package "${perfis[@]}"; then falha "maven package"; return 1; fi
       jar="$(ls target/webhook-receiver-*.jar 2>/dev/null | head -1)"
       if [ -z "$jar" ]; then falha "jar nao encontrado"; return 1; fi
       iniciar_fundo app java -jar "$jar" --spring.profiles.active=local
@@ -431,7 +490,7 @@ subir() {
 }
 
 parar() {
-  passo 1/3 "Aplicacao / port-forward"
+  passo 1/4 "Aplicacao / port-forward"
   parar_pid port-forward
   parar_pid app
   if tem_contexto_k3d; then
@@ -442,11 +501,37 @@ parar() {
     aviso "contexto k3d-webhooks nao existe"
   fi
 
-  passo 2/3 "Infraestrutura (Kafka + Postgres)"
-  if docker compose stop; then ok "containers parados (volumes preservados)"; else falha "docker compose stop"; fi
+  passo 2/4 "Infraestrutura (Kafka + Postgres)"
+  if docker compose down --remove-orphans; then
+    ok "containers removidos (os volumes vao na limpeza abaixo)"
+  else
+    falha "docker compose down"
+  fi
 
-  passo 3/3 "Tudo parado"
-  echo "  Para subir de novo: ./scripts/plataforma.sh start"
+  passo 3/4 "Limpando recursos Docker nao usados (libera disco)"
+  aviso "apaga imagens, cache, containers parados e volumes ANONIMOS sem uso"
+  aviso "volumes nomeados (webhooks_pgdata, jenkins_home, k3d-*) ficam; para apaga-los: docker volume prune -a"
+  docker image prune -a -f || aviso "image prune falhou"
+  docker builder prune -f || aviso "builder prune falhou"
+
+  # container prune + volume prune destroem o cluster k3d se os containers
+  # dele estiverem parados (o script nao sabe recriar o cluster).
+  local k3d_parado=0 nome
+  for nome in k3d-webhooks-server-0 k3d-webhooks-serverlb; do
+    if docker inspect "$nome" >/dev/null 2>&1 \
+       && [ "$(docker inspect -f '{{.State.Running}}' "$nome")" != "true" ]; then
+      k3d_parado=1
+    fi
+  done
+  if [ "$k3d_parado" = 1 ]; then
+    aviso "cluster k3d parado: pulando container prune e volume prune para nao apaga-lo"
+  else
+    docker container prune -f || aviso "container prune falhou"
+    docker volume prune -f || aviso "volume prune falhou"
+  fi
+
+  passo 4/4 "Tudo parado"
+  echo "  Para subir de novo (baixa/reconstroi o que faltar): ./scripts/plataforma.sh start"
 }
 
 mostrar_status() {
@@ -493,7 +578,7 @@ case "$acao" in
   *)
     echo "Uso: $0 {start|stop|status} [--local|--cluster]"
     echo "  start    sobe Kafka/Postgres e a app (k3d ou local, com a SPA embutida)"
-    echo "  stop     derruba app, port-forward e containers (volumes ficam)"
+    echo "  stop     derruba app, port-forward e containers e limpa imagens/cache/volumes sem uso"
     echo "  status   mostra o que esta no ar e os links"
     exit 1
     ;;

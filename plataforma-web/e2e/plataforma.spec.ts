@@ -43,3 +43,26 @@ test('reprocessa uma mensagem da DLT', async ({ page }) => {
   await botao.click()
   await expect(page.getByText('republicada em')).toBeVisible()
 })
+
+// Paridade com as paginas do console Streamlit: nenhuma rota da SPA pode quebrar.
+const ROTAS: Array<[string, string]> = [
+  ['/', 'Início'],
+  ['/eventos', 'Gerar eventos'],
+  ['/recebidos', 'Eventos recebidos'],
+  ['/dlt', 'DLT (dead letter topic)'],
+  ['/estoque', 'Estoque'],
+  ['/metricas', 'Métricas'],
+  ['/cadastros', 'Cadastros'],
+  ['/produtos', 'Produtos'],
+  ['/clientes-finais', 'Clientes finais'],
+  ['/integracoes', 'Integrações'],
+  ['/usuarios', 'Usuários'],
+]
+
+for (const [rota, titulo] of ROTAS) {
+  test(`carrega a rota ${rota}`, async ({ page }) => {
+    // goto recarrega o documento inteiro: também prova o fallback de rota.
+    await page.goto(rota)
+    await expect(page.getByRole('heading', { name: titulo, exact: true })).toBeVisible()
+  })
+}

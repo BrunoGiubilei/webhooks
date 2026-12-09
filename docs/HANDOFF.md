@@ -129,7 +129,7 @@ Conexão: `spring.datasource.url = jdbc:postgresql://localhost:5433/webhooks` (u
 
 ## PRÓXIMO PASSO
 
-Plano de estudo e modelo ERP vivo completos (fases 1–7). Próximo passo natural: publicar a versão nova no k3d pelo Jenkins (`DEPLOY` marcado) e usar o sistema pelo console. Depois, continuar a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`): fases 0 a 6 feitas em 08/12 (OpenAPI; SPA React `plataforma-web/`; telas de leitura e escrita; painel de métricas; testes de front e e2e; SPA embutida no jar pelo profile `-Pweb` e servida pelo pod no k3d com fallback de rotas). Próxima é a fase 7 (aposentar o Streamlit página a página, ou manter como laboratório de scripts).
+Plano de estudo, modelo ERP vivo e a nova plataforma web (`docs/PLANO-PLATAFORMA-WEB.md`, fases 0–7) completos em 08/12. Próximo passo natural: publicar no k3d pelo Jenkins (`DEPLOY` marcado), abrir a SPA em `http://localhost:8080` e operar o sistema por ela. Refinamentos opcionais já mapeados: code splitting por rota no front (o Recharts inflou o bundle para ~860 KB), rodar o Playwright no CI e aposentar de vez o `painel.py` quando o painel da SPA cobrir todos os gráficos.
 
 ## Como retomar em um chat novo (checklist de 2 minutos)
 
@@ -140,21 +140,19 @@ cd ~/estudo/webhooks
 git log --oneline -10 && git status        # deve estar limpo
 docker compose up -d && docker compose ps  # kafka e postgres no ar
 kubectl get pods -l app=webhook-receiver    # app no cluster k3d (se estiver usando)
-./mvnw test                                # 99 testes; estoque/usuarios/transacoes precisam do Postgres no ar
+./mvnw test                                # 101 testes; estoque/usuarios/transacoes precisam do Postgres no ar
 ./mvnw spring-boot:run                     # em outro terminal: ./scripts/testar-webhooks.sh
-./.venv/bin/streamlit run scripts/plataforma/app.py   # console da plataforma (fase 1)
+cd plataforma-web && npm run dev           # SPA em dev na 5173 (ou abra http://localhost:8080 com a app no ar)
 ```
 
 Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `application.yml`, `docker-compose.yml`, `ProcessadorWebhook.java`, `WebhookListener.java`, `KafkaConfig.java`.
 
 ## Plataforma de integração (projeto paralelo)
 
-- **Fase 1 (07/12):** console Streamlit multipagina reaproveitando `painel.py` e `simular-carga.py`, lendo o Postgres direto.
-- **Fase 2 (07/12):** API Spring Boot no mesmo app (`api/`: eventos, DLT, simulacao) e console consumindo a API; o Streamlit nao acessa mais o banco. `scripts/plataforma/teste_smoke.py` valida as paginas com AppTest.
-- **Fase 3 (07/12):** Spring Security HTTP Basic com perfis `ADMIN`/`OPERADOR`, login no console e segredo HMAC por integração (`integracao`, `SegredoService`, mascarado na API). `webhook.exigir-integracao=true` rejeita empresa/ERP sem cadastro; com `false` cai no segredo global. **08/12:** usuários saíram do yml para a tabela `usuario` com BCrypt (fase 6 do plano ERP) e a antiga tabela `cliente` virou `integracao` (V4).
-- **Seletores (08/12):** Gerar eventos usa os pares empresa/ERP ativos do cadastro (`/api/eventos/opcoes` devolve `integracoes`) e o **catálogo de eventos ativos** (travado, sem digitar tipo novo; inativado desaparece). Sem a API, cai em campos livres (evento no padrão VENDAS).
-- Comandos: `docs/COMANDOS.md`, secao "Plataforma de integração". `scripts/plataforma.sh {start|stop|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
-- **Plano da nova plataforma (08/12):** trocar o Streamlit por uma SPA mantendo a API Spring Boot. Comparação de stacks (React+TS recomendado, Vue, Angular, Svelte, HTMX+Thymeleaf, Next.js), arquitetura alvo, fases com critério de pronto e decisões pendentes em `docs/PLANO-PLATAFORMA-WEB.md`.
+- **07/12:** console Streamlit multipagina (depois com API Spring Boot, Basic/perfis e segredo por integração) para operar o sistema sem curl.
+- **08/12:** o console virou uma SPA React+TS (`plataforma-web/`) mantendo a API Spring Boot; o Streamlit antigo (`scripts/plataforma/`) foi **aposentado** depois que todas as 11 rotas ganharam equivalente testado na SPA (15 e2e com Playwright). `scripts/painel.py` e `scripts/simular-carga.py` continuam como laboratório (dependências em `scripts/requirements.txt`).
+- Comandos: `docs/COMANDOS.md`, seção "Plataforma (SPA + API)". `scripts/plataforma.sh {start|stop|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
+- **Plano da nova plataforma:** `docs/PLANO-PLATAFORMA-WEB.md` (fases 0–7 concluídas: OpenAPI, SPA, leitura, escrita, métricas, testes/CI, SPA embutida no jar pelo `-Pweb` e aposentadoria do Streamlit antigo).
 
 ## Modelo ERP vivo (plano em `~/.opencode/plan/modelo-erp-vivo.md`)
 

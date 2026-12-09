@@ -268,17 +268,23 @@ curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 #    DEPLOY desmarcado = so testes/pacote/imagem, sem publicar no cluster
 ```
 
-## Plataforma de integração (fase 3)
+## Plataforma (SPA + API)
 ```bash
-# um comando para o ambiente inteiro (infra + app + console), com passo a passo e links
+# um comando para o ambiente inteiro (infra + app com a SPA embutida), com links
 ./scripts/plataforma.sh start            # app no k3d (ou local se nao houver cluster)
 ./scripts/plataforma.sh start --local    # forca o Spring Boot local (perfil local)
 ./scripts/plataforma.sh status           # o que esta no ar + links
-./scripts/plataforma.sh stop             # derruba console, app e containers (volumes ficam)
+./scripts/plataforma.sh stop             # derruba app e containers (volumes ficam)
 
-# uma vez: dependencias Python (o console usa a API, sem driver do Postgres)
+# a SPA abre no proprio Spring Boot: http://localhost:8080
+# dev do front com hot reload (API na 8080):
+cd plataforma-web && npm run dev         # http://localhost:5173 (proxy /api)
+cd plataforma-web && npm test           # Vitest
+cd plataforma-web && npm run test:e2e   # Playwright (API no ar)
+
+# uma vez: dependencias Python do laboratorio (painel.py)
 python3 -m venv .venv
-./.venv/bin/pip install -r scripts/plataforma/requirements.txt
+./.venv/bin/pip install -r scripts/requirements.txt
 
 # backup antes de migrar (sempre!)
 docker compose exec -T postgres pg_dump -U webhooks webhooks > /tmp/opencode/backup.sql
@@ -290,12 +296,6 @@ docker compose exec -T postgres pg_dump -U webhooks webhooks > /tmp/opencode/bac
 ./mvnw flyway:info -Dflyway.url=... -Dflyway.user=... -Dflyway.password=...
 # banco antigo (sem flyway_schema_history): -Dflyway.baselineOnMigrate=true -Dflyway.baselineVersion=1
 # nunca edite migracao aplicada: o checksum muda e o Flyway recusa. Crie a V3.
-
-# subir o console (app Spring Boot e Postgres no ar; metricas com perfil local)
-./.venv/bin/streamlit run scripts/plataforma/app.py
-
-# smoke test das paginas sem navegador (AppTest)
-./.venv/bin/python scripts/plataforma/teste_smoke.py
 ```
 
 Usuarios de estudo (seed so com a tabela `usuario` vazia; env sobrescreve): `admin`/`admin123` (ADMIN, OPERADOR) e `operador`/`operador123` (OPERADOR). Depois do seed, gerencie em Usuários no console (hash BCrypt no banco). HTTP Basic sem TLS so serve para estudo local; em producao o console fica atras de HTTPS.

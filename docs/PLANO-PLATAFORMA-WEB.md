@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fases 0–6 concluídas em 08/12. Próxima: fase 7 (aposentar o Streamlit, ou não).
+Status: fases 0–7 concluídas em 08/12. O plano foi cumprido; o Streamlit antigo foi aposentado.
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -146,9 +146,9 @@ desligado sem perder consulta.
 
 **Pronto quando:** `port-forward` abre a SPA e todos os fluxos usam a API do cluster.
 
-### Fase 7 — aposentar o Streamlit (ou não)
-- Streamlit continua útil como laboratório de scripts (`painel.py`, `simular-carga.py`).
-- Regra: só apagar uma página quando a equivalente estiver testada na SPA.
+### Fase 7 — aposentar o Streamlit (feita em 08/12)
+- Console antigo (`scripts/plataforma/`) removido depois que as 11 rotas ganharam e2e na SPA (15 testes Playwright).
+- Streamlit continua no laboratório: `painel.py` e `simular-carga.py`; dependências movidas para `scripts/requirements.txt`.
 
 ## Decisões tomadas (08/12)
 

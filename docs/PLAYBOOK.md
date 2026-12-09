@@ -192,14 +192,14 @@ Ideia: um "console de integração" que substitua o conjunto painel + simulador 
 
 **Caminho sugerido (fases)**
 
-1. ~~**Streamlit multipágina**~~ **feito em 07/12/2026** (`scripts/plataforma/`): Início (saúde + contagem por status), Gerar eventos (envio único assinado + simulador de carga), Eventos recebidos (filtros e detalhe no Postgres) e Métricas (reaproveita `scripts/painel.py`). Sem backend novo.
+1. ~~**Streamlit multipágina**~~ **feito em 07/12/2026** (`scripts/plataforma/`): Início (saúde + contagem por status), Gerar eventos (envio único assinado + simulador de carga), Eventos recebidos (filtros e detalhe no Postgres) e Métricas (reaproveita `scripts/painel.py`). Sem backend novo. **Aposentado em 08/12** pela SPA abaixo.
 2. ~~**API Spring Boot**~~ **feito em 07/12/2026**: pacote `api/` no mesmo app (`GET /api/eventos` com filtros e paginação, `/api/eventos/resumo`, `/api/eventos/opcoes`, `/api/eventos/{id}`, `GET /api/dlt` + `POST /api/dlt/{id}/reprocessar`, `POST/GET/DELETE /api/simulacao`) e o console Streamlit consumindo a API (não fala mais com o Postgres direto).
 3. ~~**Autenticação/perfis**~~ **feito em 07/12/2026**: Spring Security com HTTP Basic (perfis `ADMIN` e `OPERADOR`), login no Streamlit e segredo HMAC por integração na tabela `integracao` (rotação, mascaramento e modo estrito `webhook.exigir-integracao`).
+4. ~~**SPA React+TypeScript**~~ **feito em 08/12/2026** (`plataforma-web/`, plano em `docs/PLANO-PLATAFORMA-WEB.md`): console completo em React 19 + Vite, embutido no jar pelo profile `-Pweb` e servido pelo próprio Spring Boot; Vitest + Playwright; o Streamlit antigo foi aposentado.
 
 ```bash
-# fase 2 no ar (Postgres e a app Spring Boot precisam estar rodando)
-./.venv/bin/streamlit run scripts/plataforma/app.py
-./.venv/bin/python scripts/plataforma/teste_smoke.py   # smoke test sem navegador
+# console atual: SPA servida pela app (ou dev com hot reload)
+cd plataforma-web && npm run dev    # 5173; ou abra http://localhost:8080
 ```
 
 As fontes de dados já existem: Postgres (tabela `webhook`), `/actuator/prometheus` (métricas) e a API do Kafka (DLT, offsets). É a evolução natural do que já está neste PC.

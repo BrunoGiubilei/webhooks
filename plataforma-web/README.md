@@ -1,7 +1,8 @@
 # Plataforma web (SPA)
 
 Console em React 19 + TypeScript + Vite que consome a API Spring Boot do
-projeto. Substitui aos poucos o console Streamlit (`scripts/plataforma`).
+projeto. Substituiu o console Streamlit (removido em 08/12; `scripts/painel.py` e
+`scripts/simular-carga.py` continuam como laboratório).
 
 ## Rodar
 

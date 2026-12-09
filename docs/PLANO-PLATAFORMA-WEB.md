@@ -90,7 +90,7 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 
 ### Fase 0 — contrato pronto (agora)
 - [x] `ErroApi` padronizado em toda a API (TratadorErros com catch-all).
-- [ ] `springdoc-openapi` + `/v3/api-docs` acessível no perfil local.
+- [x] `springdoc-openapi` 3.2.1 + `/v3/api-docs` acessível no perfil local (28 paths, Swagger UI em `/swagger-ui.html`).
 - [ ] Decidir: SPA na mesma origem (recomendado) ou nginx separado.
 - [ ] Decidir: Basic (fase 1) e quando migrar para sessão/JWT.
 

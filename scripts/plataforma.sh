@@ -5,7 +5,7 @@
 #   ./scripts/plataforma.sh start            # k3d (se existir) ou app local
 #   ./scripts/plataforma.sh start --local    # forca Spring Boot local (perfil local)
 #   ./scripts/plataforma.sh start --cluster  # forca app no k3d
-#   ./scripts/plataforma.sh stop             # derruba console, app e infra
+#   ./scripts/plataforma.sh stop             # derruba app e infra
 #   ./scripts/plataforma.sh status           # o que esta no ar + links
 #
 # PIDs e logs ficam em .run/ (ignorado pelo git).
@@ -45,7 +45,6 @@ rodando() { # arquivo de pid
   # confira o comando, nao apenas o numero.
   case "$(basename "$arq")" in
     app.pid)          padrao='webhook-receiver' ;;
-    streamlit.pid)    padrao='streamlit run' ;;
     port-forward.pid) padrao='port-forward' ;;
     *) return 0 ;;
   esac
@@ -103,14 +102,14 @@ mostrar_links() {
   local modo=$1
   echo
   echo "${NEGRITO}Links${FIM}"
-  link "Console Streamlit ...." "http://localhost:8501"
+  link "Plataforma web (SPA) ." "http://localhost:8080"
   link "Saude da API ........." "http://localhost:8080/actuator/health"
   link "Metricas Prometheus .." "http://localhost:8080/actuator/prometheus"
   link "Receptor (POST) ......" "http://localhost:8080/webhooks"
   link "Postgres ............." "localhost:5433 (banco/usuario/senha: webhooks)"
   link "Kafka ................" "localhost:9092"
   echo
-  echo "${NEGRITO}Login do console${FIM}: admin/admin123 (ADMIN) ou operador/operador123 (OPERADOR)"
+  echo "${NEGRITO}Login${FIM}: admin/admin123 (ADMIN) ou operador/operador123 (OPERADOR)"
   echo "${NEGRITO}Modo${FIM}: $modo   ${NEGRITO}Logs${FIM}: .run/"
 }
 
@@ -345,7 +344,7 @@ subir() {
 
   esperar_docker 30 || { echo "  ${VERMELHO}FALHOU${FIM} docker daemon nao responde"; return 1; }
 
-  passo 1/5 "Infraestrutura: Kafka + Postgres"
+  passo 1/4 "Infraestrutura: Kafka + Postgres"
   if docker compose up -d; then ok "containers no ar"; else falha "docker compose up"; return 1; fi
   if esperar_porta 5433 30 && esperar_porta 9092 60; then
     ok "Postgres (5433) e Kafka (9092) respondendo"
@@ -353,7 +352,7 @@ subir() {
     falha "infra nao respondeu"; docker compose ps; return 1
   fi
 
-  passo 2/5 "Aplicacao Spring Boot (modo $modo)"
+  passo 2/4 "Aplicacao Spring Boot (modo $modo)"
   local jar imagem
   if [ "$modo" = cluster ]; then
     if rodando "$RUN/app.pid"; then parar_pid app; fi
@@ -422,33 +421,17 @@ subir() {
     falha "API nao respondeu na 8080"; tail -20 "$RUN/port-forward.log" 2>/dev/null; tail -20 "$RUN/app.log" 2>/dev/null; return 1
   fi
 
-  passo 3/5 "Console Streamlit"
-  if [ ! -x .venv/bin/streamlit ]; then
-    falha "venv sem streamlit: python3 -m venv .venv && ./.venv/bin/pip install -r scripts/plataforma/requirements.txt"
-    return 1
-  fi
-  if rodando "$RUN/streamlit.pid"; then
-    aviso "console ja rodando (PID $(cat "$RUN/streamlit.pid"))"
-  else
-    iniciar_fundo streamlit ./.venv/bin/streamlit run scripts/plataforma/app.py \
-      --server.headless true --server.port 8501
-  fi
-  if esperar_http http://localhost:8501 45; then ok "console respondendo na 8501"; else falha "console nao respondeu"; tail -20 "$RUN/streamlit.log"; return 1; fi
-
-  passo 4/5 "Checagem rapida da API"
+  passo 3/4 "Checagem rapida da API"
   local codigo
   codigo="$(curl -s -o /dev/null -w '%{http_code}' -u admin:admin123 http://localhost:8080/api/eventos/resumo)"
   if [ "$codigo" = 200 ]; then ok "GET /api/eventos/resumo com admin: 200"; else aviso "API respondeu $codigo (esperado 200)"; fi
 
-  passo 5/5 "Pronto"
+  passo 4/4 "Pronto"
   mostrar_links "$modo"
 }
 
 parar() {
-  passo 1/4 "Console Streamlit"
-  parar_pid streamlit
-
-  passo 2/4 "Aplicacao / port-forward"
+  passo 1/3 "Aplicacao / port-forward"
   parar_pid port-forward
   parar_pid app
   if tem_contexto_k3d; then
@@ -459,10 +442,10 @@ parar() {
     aviso "contexto k3d-webhooks nao existe"
   fi
 
-  passo 3/4 "Infraestrutura (Kafka + Postgres)"
+  passo 2/3 "Infraestrutura (Kafka + Postgres)"
   if docker compose stop; then ok "containers parados (volumes preservados)"; else falha "docker compose stop"; fi
 
-  passo 4/4 "Tudo parado"
+  passo 3/3 "Tudo parado"
   echo "  Para subir de novo: ./scripts/plataforma.sh start"
 }
 
@@ -474,11 +457,9 @@ mostrar_status() {
   echo
   codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:8080/actuator/health/readiness)"
   echo "${NEGRITO}Aplicacao (8080)${FIM}: $([ "$codigo" = 000 ] && echo 'fora do ar' || echo "HTTP $codigo")"
-  codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:8501)"
-  echo "${NEGRITO}Console Streamlit (8501)${FIM}: $([ "$codigo" = 000 ] && echo 'fora do ar' || echo "HTTP $codigo")"
   echo
   echo "${NEGRITO}Processos gerenciados pelo script${FIM} (modo: $modo)"
-  for nome in streamlit port-forward app; do
+  for nome in port-forward app; do
     if rodando "$RUN/$nome.pid"; then
       echo "  $nome: rodando (PID $(cat "$RUN/$nome.pid"))"
     elif [ "$nome" = app ] && [ "$modo" = cluster ]; then
@@ -496,8 +477,8 @@ mostrar_status() {
     fi
   done
   echo
-  link "Console:" "http://localhost:8501"
-  link "API:" "http://localhost:8080"
+  link "Plataforma web:" "http://localhost:8080"
+  link "API:" "http://localhost:8080/api"
 }
 
 acao="${1:-}"
@@ -511,8 +492,8 @@ case "$acao" in
   status) mostrar_status ;;
   *)
     echo "Uso: $0 {start|stop|status} [--local|--cluster]"
-    echo "  start    sobe Kafka/Postgres, a app (k3d ou local) e o console Streamlit"
-    echo "  stop     derruba console, app, port-forward e containers (volumes ficam)"
+    echo "  start    sobe Kafka/Postgres e a app (k3d ou local, com a SPA embutida)"
+    echo "  stop     derruba app, port-forward e containers (volumes ficam)"
     echo "  status   mostra o que esta no ar e os links"
     exit 1
     ;;

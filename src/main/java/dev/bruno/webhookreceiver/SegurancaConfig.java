@@ -13,7 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Seguranca do console: HTTP Basic sem sessao (o Streamlit manda o mesmo
+ * Seguranca do console: HTTP Basic sem sessao (a SPA manda o mesmo
  * usuario/senha em cada chamada), dois perfis e o /webhooks aberto porque a
  * autenticacao dele e o HMAC.
  *

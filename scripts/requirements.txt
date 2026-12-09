@@ -1,4 +1,6 @@
-# Dependencias Python da plataforma (fase 2). O venv fica em .venv/ na raiz.
+# Dependencias Python do laboratorio (scripts/painel.py usa Streamlit).
+# O console Streamlit antigo (scripts/plataforma) foi aposentado em 08/12,
+# substituido pela SPA em plataforma-web/. O venv fica em .venv/ na raiz.
 #   python3 -m venv .venv
-#   ./.venv/bin/pip install -r scripts/plataforma/requirements.txt
+#   ./.venv/bin/pip install -r scripts/requirements.txt
 streamlit>=1.68

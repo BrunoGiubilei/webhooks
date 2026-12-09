@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** API de leitura da tabela webhook usada pelo console (Streamlit). */
+/** API de leitura da tabela webhook usada pelo console (SPA). */
 @RestController
 @RequestMapping("/api/eventos")
 public class EventoController {

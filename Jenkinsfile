@@ -41,7 +41,7 @@ pipeline {
                 // o daemon docker (no host) nao conhece. --user evita node_modules
                 // e dist com dono root no workspace.
                 sh '''
-                    docker run --rm --volumes-from "$HOSTNAME" \
+                    docker run --rm --volumes-from jenkins \
                         --user "$(id -u):$(id -g)" -e HOME=/tmp \
                         -w "$WORKSPACE/plataforma-web" \
                         node:24-alpine sh -c "npm ci && npm test && npm run build"

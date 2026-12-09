@@ -116,7 +116,7 @@ Spring Boot ──── /api/**  (regra, auth, validação, ErroApi)
 desligado sem perder consulta.
 
 ### Fase 3 — páginas de escrita (feita em 08/12)
-- Gerar eventos (um webhook e simulação de carga).
+- Gerar eventos (um webhook, cenário multi-evento e simulação de carga).
 - Cadastros (empresa/ERP/evento/depósito), Produtos, Clientes finais, Usuários, Integrações.
 - Feedback de sucesso/erro por `ErroApi`; confirmação em operação destrutiva.
 

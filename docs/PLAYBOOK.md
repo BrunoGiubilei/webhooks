@@ -184,7 +184,7 @@ Ideia: um "console de integração" que substitua o conjunto painel + simulador 
 
 **Funcionalidades candidatas**
 
-- **Gerar eventos**: formulário (empresa, ERP, evento, JSON) + botão "enviar webhook assinado"; ou iniciar/parar o simulador de carga com parâmetros.
+- **Gerar eventos**: formulário (empresa, ERP, evento, JSON) + botão "enviar webhook assinado"; cenário multi-evento (várias linhas disparadas juntas ou em sequência, com resultado por linha); ou iniciar/parar o simulador de carga com parâmetros.
 - **Gerenciar dados**: lista da tabela `webhook` com filtro por status/empresa/evento, detalhe de `request`/`response`/`tentativas`/`kafka_particao`/`kafka_offset`.
 - **Operação**: ver a DLT, reprocessar uma mensagem (publicar de volta no tópico), marcar/cancelar.
 - **Métricas**: taxa por resultado, LAG broker por partição, distribuição por status, taxa de erro, comparação counter x banco (o que o painel já faz).

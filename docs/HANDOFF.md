@@ -1,13 +1,13 @@
 # HANDOFF — estado do projeto e como continuar
 
-Última atualização: 08/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ESTUDOS.md` (conceitos e anotações de estudo).
+Última atualização: 09/12/2026. Leia também `AGENTS.md` (como ajudar) e `docs/ESTUDOS.md` (conceitos e anotações de estudo).
 
 ## Resumo em 5 linhas
 
 1. Receptor de webhooks Spring Boot: valida HMAC-SHA256 do body e publica no Kafka com chave `empresa_erp_evento`.
 2. Consumidor Kafka (`@KafkaListener`, grupo `processador-webhooks`) chama `ProcessadorWebhook`, que registra o evento no Postgres na mesma transação.
 3. Idempotência em duas camadas: `UNIQUE (kafka_particao, kafka_offset)` contra reentrega técnica; `hash_body` + status 3 contra duplicado de negócio (vira status 5).
-4. Testes: 101 no total (controller, contexto, `ServicoRecebimento`, processador, estoque/eventos/usuários com Postgres, métricas, API do console, tratamento de erros, transações, proxy de métricas e fallback da SPA). No front: 18 do Vitest e 4 do Playwright. `ExemploTransacaoTest`, `ProcessadorEstoqueTest`, `ProcessadorEventosTest` e `UsuarioRepositorioTest` precisam do Postgres no ar.
+4. Testes: 101 no total (controller, contexto, `ServicoRecebimento`, processador, estoque/eventos/usuários com Postgres, métricas, API do console, tratamento de erros, transações, proxy de métricas e fallback da SPA). No front: 35 do Vitest e 16 do Playwright. `ExemploTransacaoTest`, `ProcessadorEstoqueTest`, `ProcessadorEventosTest` e `UsuarioRepositorioTest` precisam do Postgres no ar.
 5. Falha vira retry bloqueante com backoff, depois DLQ (`webhooks-dlt`) e status 4 com `tentativas`. Config tipada e validada em `WebhookProperties`. Observabilidade: counter de negócio + lag lido no broker + gauge de status. Kubernetes no k3d implementado (Deployment, Service, probes, HPA, ConfigMap/Secret) e validado com `port-forward` + `testar-webhooks.sh` (15/15). CI/CD validado com Jenkins local: pipeline declarativo fez deploy real no k3d. **Próximo passo: item 5 (playbook final de perguntas e respostas).**
 
 ## Plano geral e andamento
@@ -150,7 +150,9 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 ## Plataforma de integração (projeto paralelo)
 
 - **07/12:** console Streamlit multipagina (depois com API Spring Boot, Basic/perfis e segredo por integração) para operar o sistema sem curl.
-- **08/12:** o console virou uma SPA React+TS (`plataforma-web/`) mantendo a API Spring Boot; o Streamlit antigo (`scripts/plataforma/`) foi **aposentado** depois que todas as 11 rotas ganharam equivalente testado na SPA (15 e2e com Playwright). `scripts/painel.py` e `scripts/simular-carga.py` continuam como laboratório (dependências em `scripts/requirements.txt`).
+- **08/12:** o console virou uma SPA React+TS (`plataforma-web/`) mantendo a API Spring Boot; o Streamlit antigo (`scripts/plataforma/`) foi **aposentado** depois que todas as 11 rotas ganharam equivalente testado na SPA (16 e2e com Playwright). `scripts/painel.py` e `scripts/simular-carga.py` continuam como laboratório (dependências em `scripts/requirements.txt`).
+- **09/12:** "Gerar eventos" remodelado em abas: envio único, **cenário multi-evento** (várias linhas, cada uma com evento + body, disparadas em paralelo com `Promise.all` ou em sequência) e simulação de carga. Exemplos de body por evento sempre válidos (ESTOQUE/NOTA_FISCAL/VENDAS com identificadores únicos; VENDAS com CPF válido) e resultado por linha (202/erro + ms) + resumo do cenário. Novos testes: `exemplos.test.ts` e `cenario.test.ts`.
+- **09/12:** `scripts/jenkins.sh` automatiza o Jenkins local (`start|stop|status|build|deploy|logs`): configura o `safe.directory` a cada start, faz preflight antes do deploy (git limpo, Postgres 5433/Kafka 9092 no ar, 8080 livre, deployment com pelo menos 1 réplica) e acompanha o console até o resultado.
 - Comandos: `docs/COMANDOS.md`, seção "Plataforma (SPA + API)". `scripts/plataforma.sh {start|stop|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 - **Plano da nova plataforma:** `docs/PLANO-PLATAFORMA-WEB.md` (fases 0–7 concluídas: OpenAPI, SPA, leitura, escrita, métricas, testes/CI, SPA embutida no jar pelo `-Pweb` e aposentadoria do Streamlit antigo).
 
@@ -167,6 +169,10 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - **Fase 8 (08/12): feita** — `cliente_final` por empresa + `pedido.cliente_id`: o evento VENDAS faz upsert pelo `clienteDocumento` (CPF/CNPJ validado por dígito), cria PROVISORIO quando não existe e reaproveita quando já existe; `clienteId` do ERP resolve um cadastro sincronizado. `pedido.cliente` fica como snapshot. Documento inválido é `PayloadInvalidoException`; no modo estrito (`webhook.vendas.exigir-cliente-final`) cliente não identificado é `ClienteDesconhecidoException` — as duas vão direto para a DLT. Borda: `POST /api/webhooks` responde 422 para contrato VENDAS incompleto antes de publicar. Console: página Clientes finais (promover PROVISORIO -> ATIVO).
 
 ## Armadilhas já encontradas
+
+- **`ctr images import` de imagem multi-arch**: o `docker save` grava o index com todas as plataformas, mas o host só tem os blobs da plataforma local; o `ctr` tenta importar o index inteiro e morre com `content digest ...: not found` (visto no `metrics-server`). O `plataforma.sh` agora usa `docker save --platform <os/arch da imagem>`. Sintoma enganoso: o import "parece" ter rodado e o pod fica em `ImagePullBackOff`.
+- **`docker volume prune` sem `-a` só apaga volumes ANÔNIMOS** (Docker 23+): volumes nomeados (`webhooks_pgdata`, `jenkins_home`, `k3d-webhooks-images`) sobrevivem. É o que o `plataforma.sh stop` roda; `docker volume prune -a` apaga os nomeados (inclusive o banco).
+- **`plataforma.sh stop` derruba os containers do compose antes do prune**: o próximo `start` baixa `postgres`/`kafka` de novo e reconstrói a imagem da app se ela não estiver mais no nó do k3d. Se o cluster k3d estiver parado, o script pula `container prune`/`volume prune` para não destruir o cluster (ele não sabe recriá-lo).
 
 - **`k3d image import` pode falhar em parte e ainda sair com sucesso**: o log mostra `failed to ingest ... short read: unexpected EOF` e depois `Successfully imported image(s)`. O pod fica em `ImagePullBackOff` (`pull access denied, repository does not exist`) e o `rollout status` estoura o timeout - ainda pior se o pod antigo também estava com a imagem perdida (pós-reboot), porque ele fica "pending termination". Conserto: rodar `k3d image import <imagem>:<tag> -c webhooks` de novo (foi o que resolveu) e conferir `kubectl get pods`. Desconfie de disco cheio (`df -h`).
 

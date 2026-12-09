@@ -256,6 +256,14 @@ CRUMB=$(curl -s -c $COOKIE localhost:8090/crumbIssuer/api/json \
 curl -s -b $COOKIE -X POST -H "$CRUMB" localhost:8090/job/webhook-receiver/build
 curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 
+# 4b) ou pelo script (faz as checagens e acompanha o build):
+./scripts/jenkins.sh start        # container + safe.directory + espera a 8090
+./scripts/jenkins.sh status       # container, HTTP, ultimo build e estado do k3d
+./scripts/jenkins.sh build        # DEPLOY=false: testa e empacota sem publicar
+./scripts/jenkins.sh deploy       # preflight + DEPLOY=true, acompanha o console
+./scripts/jenkins.sh logs 120     # console do ultimo build
+./scripts/jenkins.sh stop         # para o container (volume jenkins_home fica)
+
 # Dia a dia do deploy pela UI (http://localhost:8090), antes de apertar Build:
 # 1. git status limpo: o job builda o HEAD do repo, nao a pasta de trabalho
 # 2. docker compose up -d          (Kafka + Postgres: os testes de integracao precisam)
@@ -274,7 +282,13 @@ curl -s localhost:8090/job/webhook-receiver/lastBuild/consoleText | tail -50
 ./scripts/plataforma.sh start            # app no k3d (ou local se nao houver cluster)
 ./scripts/plataforma.sh start --local    # forca o Spring Boot local (perfil local)
 ./scripts/plataforma.sh status           # o que esta no ar + links
-./scripts/plataforma.sh stop             # derruba app e containers (volumes ficam)
+./scripts/plataforma.sh stop             # derruba app/infra e limpa imagens, cache e volumes sem uso
+# o stop roda: docker image prune -a; docker builder prune;
+#               docker container prune; docker volume prune
+# volume prune sem -a preserva volumes NOMEADOS (webhooks_pgdata, jenkins_home,
+# k3d-webhooks-images): os dados do Postgres continuam. Para apagar tudo,
+# inclusive o banco: docker volume prune -a
+# o start seguinte baixa/refaz o que faltar (imagem da app, se preciso)
 
 # a SPA abre no proprio Spring Boot: http://localhost:8080
 # dev do front com hot reload (API na 8080):

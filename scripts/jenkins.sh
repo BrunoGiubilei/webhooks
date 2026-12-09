@@ -29,7 +29,14 @@ else
   VERDE=""; VERMELHO=""; AMARELO=""; AZUL=""; NEGRITO=""; FIM=""
 fi
 
-passo() { echo; echo "${AZUL}${NEGRITO}[$1]${FIM} $2"; }
+passo() {
+  echo
+  if [ $# -ge 2 ]; then
+    echo "${AZUL}${NEGRITO}[$1]${FIM} $2"
+  else
+    echo "${AZUL}${NEGRITO}$1${FIM}"
+  fi
+}
 ok()    { echo "  ${VERDE}OK${FIM}     $*"; }
 aviso() { echo "  ${AMARELO}AVISO${FIM}  $*"; }
 falha() { echo "  ${VERMELHO}FALHOU${FIM} $*"; }

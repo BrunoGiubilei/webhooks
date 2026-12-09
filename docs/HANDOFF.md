@@ -156,7 +156,7 @@ Se o agente não tiver acesso à pasta, peça ao Bruno para colar: `pom.xml`, `a
 - Comandos: `docs/COMANDOS.md`, seção "Plataforma (SPA + API)". `scripts/plataforma.sh {start|stop|status}` gerencia o ambiente inteiro (PIDs/logs em `.run/`).
 - **Plano da nova plataforma:** `docs/PLANO-PLATAFORMA-WEB.md` (fases 0–7 concluídas: OpenAPI, SPA, leitura, escrita, métricas, testes/CI, SPA embutida no jar pelo `-Pweb` e aposentadoria do Streamlit antigo).
 
-## Modelo ERP vivo (plano em `~/.opencode/plan/modelo-erp-vivo.md`)
+## Modelo ERP vivo (plano em `docs/PLANO-MODELO-ERP-VIVO.md`)
 
 - **Fase 1 (08/12): feita** — `ServicoRecebimento` (resolve o segredo, confere/gera HMAC e publica no Kafka) extraído do `WebhookController`; `POST /api/webhooks` autenticado recebe `{empresa, erp, evento, body}` e assina no servidor; o console e o `SimulacaoServico` usam o mesmo caminho (o console não conhece mais `WEBHOOK_SEGREDO`). Testes: `./mvnw test` 37/37 e `teste_smoke.py` 7/7.
 - **Fase 2 (08/12): feita** — Flyway com `spring-boot-starter-flyway` + `flyway-database-postgresql`; `V1` documenta o schema antigo e `V2` cria o modelo ERP com backfill e seeds; `db/init` removido do repo e do `docker-compose.yml`. Banco de dev migrado com baseline 1 + V2 (2 integrações preservadas, então chamadas `cliente`; 5628 webhooks intactos). Próxima: fase 3 (catálogos e administração).

@@ -108,4 +108,4 @@ def render():
     )
 
     mostrar_campo("request (o body que chegou)", evento_completo["request"], aberto=True)
-    mostrar_campo("response (ok ou a excecao)", evento_completo["response"])
+    mostrar_campo("response (resumo ou erro classificado)", evento_completo["response"])

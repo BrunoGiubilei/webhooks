@@ -20,7 +20,7 @@ final class PayloadJson {
         try {
             raiz = json.readTree(body);
         } catch (Exception erro) {
-            throw new PayloadInvalidoException("body nao e JSON valido: " + erro.getMessage());
+            throw new PayloadInvalidoException(MensagemErro.jsonInvalido(erro));
         }
         if (raiz == null || !raiz.isObject()) {
             throw new PayloadInvalidoException("body precisa ser um objeto JSON");

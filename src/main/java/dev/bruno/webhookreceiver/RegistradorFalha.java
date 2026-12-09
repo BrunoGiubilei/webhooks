@@ -1,6 +1,8 @@
 package dev.bruno.webhookreceiver;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class RegistradorFalha {
 
+    private static final Logger log = LoggerFactory.getLogger(RegistradorFalha.class);
+
     private final JdbcTemplate jdbc;
 
     RegistradorFalha(JdbcTemplate jdbc) {
@@ -30,7 +34,7 @@ class RegistradorFalha {
         String body = String.valueOf(registro.value());
         // Mesma leitura do listener: headers primeiro, chave como fallback.
         var identificacao = IdentificacaoEvento.de(registro.headers(), chave);
-        String mensagem = erro.getClass().getSimpleName() + ": " + erro.getMessage();
+        String mensagem = MensagemErro.descrever(erro);
 
         // ON CONFLICT por causa de reentrega depois de falha na recuperação:
         // acumula as tentativas em vez de zerar.
@@ -48,7 +52,9 @@ class RegistradorFalha {
                 ProcessadorWebhook.sha256(body), body, mensagem, tentativas,
                 registro.partition(), registro.offset());
 
-        System.out.printf("status 4 registrado: chave=%s partição=%d offset=%d tentativas=%d%n",
-                chave, registro.partition(), registro.offset(), tentativas);
+        // O response guarda a categoria legivel; o log guarda a excecao completa
+        // com stack trace (o ultimo argumento de log.error vira o throwable).
+        log.error("status 4 registrado: chave={} particao={} offset={} tentativas={}",
+                chave, registro.partition(), registro.offset(), tentativas, erro);
     }
 }

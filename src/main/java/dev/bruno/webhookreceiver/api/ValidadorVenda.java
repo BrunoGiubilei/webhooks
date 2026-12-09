@@ -1,6 +1,7 @@
 package dev.bruno.webhookreceiver.api;
 
 import dev.bruno.webhookreceiver.DocumentoFiscal;
+import dev.bruno.webhookreceiver.MensagemErro;
 import dev.bruno.webhookreceiver.WebhookProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -58,7 +59,7 @@ class ValidadorVenda {
         try {
             raiz = json.readTree(body);
         } catch (Exception erro) {
-            throw invalido("body nao e JSON valido: " + erro.getMessage());
+            throw invalido(MensagemErro.jsonInvalido(erro));
         }
         if (raiz == null || !raiz.isObject()) {
             throw invalido("body precisa ser um objeto JSON");

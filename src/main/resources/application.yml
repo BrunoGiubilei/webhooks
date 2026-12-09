@@ -20,6 +20,12 @@ spring:
     timeout-per-shutdown-phase: 25s
 server:
   shutdown: graceful
+  error:
+    # O detalhe da excecao fica no log, nao no JSON de erro: a API responde
+    # ErroApi (TratadorErros) e o consumidor grava o erro classificado no banco.
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
   exigir-integracao: ${WEBHOOK_EXIGIR_INTEGRACAO:false}

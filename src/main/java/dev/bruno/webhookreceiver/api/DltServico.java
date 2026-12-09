@@ -20,6 +20,8 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -34,6 +36,8 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class DltServico {
+
+    private static final Logger log = LoggerFactory.getLogger(DltServico.class);
 
     public static final String TOPICO_DLT = "webhooks-dlt";
     public static final String TOPICO_ORIGEM = "webhooks";
@@ -139,8 +143,10 @@ public class DltServico {
                 throw new ResponseStatusException(
                         HttpStatus.INTERNAL_SERVER_ERROR, "interrompido ao publicar na origem");
             } catch (ExecutionException | TimeoutException erro) {
+                log.warn("falha ao publicar na origem o evento {}", id, erro);
                 throw new ResponseStatusException(
-                        HttpStatus.SERVICE_UNAVAILABLE, "falha ao publicar no Kafka: " + erro.getMessage());
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "falha ao publicar no Kafka (broker indisponivel ou timeout); tente de novo");
             }
         }
     }

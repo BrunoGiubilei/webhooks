@@ -275,6 +275,8 @@ runtime. Payload dos handlers é lido pelo modelo de árvore (`JsonNode.path/asS
 para SQL/transação/lock (mock não pega erro de SQL!); `streamlit.testing.v1.AppTest` para o
 console. Limite do mock é documentado em cada teste.
 
+**Erros legíveis (implementado):** na borda, `@RestControllerAdvice` com handlers específicos + catch-all garante sempre o mesmo `ErroApi`; `ErrorResponse` preserva 404/405/415, `DataIntegrityViolationException` vira 409 sem SQL e `server.error.include-message/stacktrace = never` fecha a porta do JSON de erro padrão. No consumidor, o recoverer recebe o embrulho (`ListenerExecutionFailedException`), então a classificação desce a cadeia de causas e grava a categoria (`PAYLOAD_INVALIDO`, `REGRA_DE_NEGOCIO`, `CONFLITO_DE_DADOS`, `ERRO_INTERNO`...) em `response`, com a exceção completa no log. *"O console mostra o que aconteceu; o log mostra por quê."*
+
 **Limitação conhecida:** `@SpringBootTest` não é transacional; teste que comita precisa limpar em
 `@BeforeEach` e `@AfterEach`.
 
@@ -442,4 +444,5 @@ Jenkins = build/test/artefato; Spinnaker = promoção do artefato entre ambiente
 - **Por que HPA 5 com 3 partições?** Mostrar o teto do consumidor Kafka (sobra pod ocioso).
 - **Health UP e negócio degradado?** Health não olha Kafka; olhe LAG, DLT e status 4.
 - **Counter x gauge?** Acumulado (Δ/Δt no painel) x instantâneo (LAG, status por 5 s).
+- **Erro cru no response?** Classifique na origem e mande a exceção para o log: banco não é lugar de stack trace.
 - **Por que não tag empresa na métrica?** Cardinalidade: cada combinação vira série cobrada.

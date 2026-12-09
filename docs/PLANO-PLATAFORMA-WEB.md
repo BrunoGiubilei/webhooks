@@ -1,6 +1,6 @@
 # PLANO — nova plataforma web (substituir o Streamlit)
 
-Status: fases 0–3 concluídas em 08/12. Próxima: fase 4 (painel de métricas).
+Status: fases 0–4 concluídas em 08/12. Próxima: fase 5 (testes e CI do front).
 Última atualização: 08/12/2026.
 
 ## Onde estamos
@@ -123,7 +123,7 @@ desligado sem perder consulta.
 **Estudar:** mutações no TanStack Query, React Hook Form + Zod, invalidação de cache.
 **Pronto quando:** o fluxo do Streamlit inteiro existe na SPA.
 
-### Fase 4 — painel de métricas
+### Fase 4 — painel de métricas (feita em 08/12)
 - Consumir `/actuator/prometheus` (via proxy da API, para não abrir o actuator) ou o Prometheus.
 - Gráficos: taxa do counter `webhook.eventos`, lag broker por partição, status por 5 s, DLT.
 - Auto-refresh com intervalo (equivalente ao `@st.fragment(run_every=...)`).

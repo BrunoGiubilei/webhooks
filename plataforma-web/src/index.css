@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* Tema escuro por classe .dark no <html> (controlado pelo botao), nao por media query. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}

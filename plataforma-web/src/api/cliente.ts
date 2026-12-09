@@ -12,12 +12,12 @@ export class ErroDaApi extends Error {
 }
 
 /**
- * Wrapper de fetch para a API:
+ * fetch comum a todas as chamadas:
  * - manda HTTP Basic com as credenciais guardadas na sessao do navegador;
  * - converte qualquer erro no ErroApi {status, mensagem} que o backend devolve;
  * - caminhos relativos funcionam em dev (proxy do Vite) e em producao (mesma origem).
  */
-export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
+async function requisitar(caminho: string, init: RequestInit = {}): Promise<Response> {
   const cabecalhos = new Headers(init.headers)
   const credenciais = lerCredenciais()
   if (credenciais) {
@@ -40,9 +40,19 @@ export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T
     throw new ErroDaApi(resposta.status, mensagem)
   }
 
-  // 202/204 podem vir sem corpo: só tenta JSON quando ha texto.
+  return resposta
+}
+
+/** Chamada que devolve JSON (202/204 sem corpo viram undefined). */
+export async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
+  const resposta = await requisitar(caminho, init)
   const texto = await resposta.text()
   return (texto ? JSON.parse(texto) : undefined) as T
+}
+
+/** Chamada que devolve texto puro (ex.: scrape do Prometheus). */
+export async function apiTexto(caminho: string, init: RequestInit = {}): Promise<string> {
+  return (await requisitar(caminho, init)).text()
 }
 
 /** Mensagem pronta para a tela: a do ErroApi quando existe, outra quando e falha de rede. */

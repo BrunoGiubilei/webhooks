@@ -63,7 +63,8 @@ pipeline {
 
         stage('Pacote') {
             steps {
-                sh './mvnw -B -DskipTests package'
+                // -Pweb embute o dist/ buildado no stage Front.
+                sh './mvnw -B -Pweb -DskipTests package'
             }
         }
 

@@ -33,6 +33,22 @@ pipeline {
     }
 
     stages {
+        stage('Front') {
+            steps {
+                // O agente Jenkins nao tem Node: o front roda no node:24-alpine.
+                // --volumes-from reusa os mounts do container Jenkins: o workspace
+                // e um bind do host, entao "-v $PWD" apontaria para um caminho que
+                // o daemon docker (no host) nao conhece. --user evita node_modules
+                // e dist com dono root no workspace.
+                sh '''
+                    docker run --rm --volumes-from "$HOSTNAME" \
+                        --user "$(id -u):$(id -g)" -e HOME=/tmp \
+                        -w "$WORKSPACE/plataforma-web" \
+                        node:24-alpine sh -c "npm ci && npm test && npm run build"
+                '''
+            }
+        }
+
         stage('Testes') {
             steps {
                 sh './mvnw -B test'

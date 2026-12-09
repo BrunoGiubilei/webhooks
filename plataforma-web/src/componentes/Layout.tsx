@@ -2,7 +2,14 @@ import { NavLink, Outlet } from 'react-router'
 import { useAutenticacao } from '../auth/contexto'
 import { useTema } from '../tema'
 
-const itensMenu = [
+interface ItemMenu {
+  para: string
+  rotulo: string
+  icone: string
+  somenteAdmin?: boolean
+}
+
+const itensMenu: ItemMenu[] = [
   { para: '/', rotulo: 'Início', icone: '🏠' },
   { para: '/eventos', rotulo: 'Gerar eventos', icone: '📤' },
   { para: '/recebidos', rotulo: 'Eventos recebidos', icone: '🗄️' },
@@ -12,13 +19,15 @@ const itensMenu = [
   { para: '/cadastros', rotulo: 'Cadastros', icone: '🗂️' },
   { para: '/produtos', rotulo: 'Produtos', icone: '🏷️' },
   { para: '/clientes-finais', rotulo: 'Clientes finais', icone: '🧾' },
-  { para: '/integracoes', rotulo: 'Integrações', icone: '🔑' },
-  { para: '/usuarios', rotulo: 'Usuários', icone: '👥' },
+  { para: '/integracoes', rotulo: 'Integrações', icone: '🔑', somenteAdmin: true },
+  { para: '/usuarios', rotulo: 'Usuários', icone: '👥', somenteAdmin: true },
 ]
 
 export function Layout() {
   const { sessao, sair } = useAutenticacao()
   const { tema, alternar } = useTema()
+  const ehAdmin = sessao?.perfis.includes('ADMIN') ?? false
+  const itensVisiveis = itensMenu.filter((item) => !item.somenteAdmin || ehAdmin)
 
   return (
     <div className="flex h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -29,7 +38,7 @@ export function Layout() {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-2">
-          {itensMenu.map((item) => (
+          {itensVisiveis.map((item) => (
             <NavLink
               key={item.para}
               to={item.para}

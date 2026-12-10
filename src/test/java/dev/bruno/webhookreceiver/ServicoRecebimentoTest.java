@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.Optional;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +22,7 @@ class ServicoRecebimentoTest {
 
     private static final String SEGREDO = "segredo-de-teste";
     private static final String BODY = "{\"produto\":\"X\"}";
+    private static final long JANELA_SEGUNDOS = 300;
 
     @Mock
     private KafkaTemplate<String, String> kafka;
@@ -32,15 +34,26 @@ class ServicoRecebimentoTest {
 
     @BeforeEach
     void preparar() {
-        servico = new ServicoRecebimento(kafka, segredos);
+        servico = new ServicoRecebimento(kafka, segredos, props(true));
+    }
+
+    private static WebhookProperties props(boolean aceitarV1) {
+        return new WebhookProperties("segredo", new WebhookProperties.Retry(0, 0),
+                new WebhookProperties.Assinatura(aceitarV1, JANELA_SEGUNDOS), false,
+                new WebhookProperties.Vendas(false));
+    }
+
+    private static long agora() {
+        return Instant.now().getEpochSecond();
     }
 
     @Test
-    void assinaturaValida_publicaComChaveComposta() throws Exception {
+    void assinaturaV2Valida_publicaComChaveComposta() throws Exception {
         when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        long ts = agora();
 
-        var resultado = servico.receber(
-                "empresaX", "erp-exemplo", "VENDAS", BODY, AssinaturaHmac.assinar(SEGREDO, BODY));
+        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", ts, "v2", BODY,
+                AssinaturaHmac.assinar(SEGREDO, "empresaX", "erp-exemplo", "VENDAS", ts, BODY));
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ACEITO);
         var registro = capturarEnvio();
@@ -53,11 +66,98 @@ class ServicoRecebimentoTest {
     }
 
     @Test
-    void assinaturaInvalida_naoPublica() {
+    void eventoTrocadoDepoisDeAssinado_naoPublica() throws Exception {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        long ts = agora();
+        String assinatura =
+                AssinaturaHmac.assinar(SEGREDO, "empresaX", "erp-exemplo", "VENDAS", ts, BODY);
+
+        // Mesmo body e mesma assinatura, só o header X-Evento mudou.
+        var resultado =
+                servico.receber("empresaX", "erp-exemplo", "ESTOQUE", ts, "v2", BODY, assinatura);
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void empresaTrocadaDepoisDeAssinada_naoPublica() throws Exception {
+        // Mesmo segredo no par informado (modo global): só a assinatura dos identificadores impede.
+        when(segredos.buscar("empresaY", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        long ts = agora();
+        String assinatura =
+                AssinaturaHmac.assinar(SEGREDO, "empresaX", "erp-exemplo", "VENDAS", ts, BODY);
+
+        var resultado =
+                servico.receber("empresaY", "erp-exemplo", "VENDAS", ts, "v2", BODY, assinatura);
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void timestampForaDaJanela_naoPublica() throws Exception {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        long velho = agora() - JANELA_SEGUNDOS - 60;
+
+        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", velho, "v2", BODY,
+                AssinaturaHmac.assinar(SEGREDO, "empresaX", "erp-exemplo", "VENDAS", velho, BODY));
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_EXPIRADA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void v2SemTimestamp_naoPublica() {
         when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
 
         var resultado =
-                servico.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura-falsa");
+                servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v2", BODY, "qualquer");
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_EXPIRADA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void v1AceitaQuandoConfigurado() throws Exception {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+
+        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY,
+                AssinaturaHmac.assinar(SEGREDO, BODY));
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ACEITO);
+        assertThat(capturarEnvio().key()).isEqualTo("empresaX_erp-exemplo_VENDAS");
+    }
+
+    @Test
+    void v1RecusadaQuandoDesligada() throws Exception {
+        servico = new ServicoRecebimento(kafka, segredos, props(false));
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+
+        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY,
+                AssinaturaHmac.assinar(SEGREDO, BODY));
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void versaoDesconhecida_naoPublica() {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+
+        var resultado =
+                servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v9", BODY, "qualquer");
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void assinaturaInvalida_naoPublica() {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+
+        var resultado = servico.receber(
+                "empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY, "assinatura-falsa");
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
         verifyNoInteractions(kafka);
@@ -69,7 +169,7 @@ class ServicoRecebimentoTest {
         String assinatura = AssinaturaHmac.assinar(SEGREDO, BODY);
 
         var resultado = servico.receber(
-                "empresaX", "erp-exemplo", "VENDAS", "{\"produto\":\"Y\"}", assinatura);
+                "empresaX", "erp-exemplo", "VENDAS", null, "v1", "{\"produto\":\"Y\"}", assinatura);
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
         verifyNoInteractions(kafka);
@@ -79,7 +179,8 @@ class ServicoRecebimentoTest {
     void segredoDesconhecido_naoPublica() {
         when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.empty());
 
-        var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "qualquer");
+        var resultado =
+                servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY, "qualquer");
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
         verifyNoInteractions(kafka);

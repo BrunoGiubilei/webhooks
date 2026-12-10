@@ -15,6 +15,7 @@ import org.springframework.validation.annotation.Validated;
 public record WebhookProperties(
         @NotBlank String segredo,
         @Valid Retry retry,
+        @Valid Assinatura assinatura,
         boolean exigirIntegracao,
         @Valid Vendas vendas) {
 
@@ -23,9 +24,20 @@ public record WebhookProperties(
         if (vendas == null) {
             vendas = new Vendas(false);
         }
+        if (assinatura == null) {
+            assinatura = new Assinatura(true, 300);
+        }
     }
 
     public record Retry(@Min(0) long intervaloMs, @Min(0) long maxTentativas) {
+    }
+
+    /**
+     * Regras da assinatura HMAC. {@code aceitarV1} mantém a fórmula antiga (só
+     * body) enquanto as integrações migram; {@code janelaSegundos} é a tolerância
+     * do timestamp da v2 contra replay.
+     */
+    public record Assinatura(boolean aceitarV1, @Min(1) long janelaSegundos) {
     }
 
     /**

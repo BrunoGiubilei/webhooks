@@ -53,6 +53,7 @@ docker exec $KAFKA /opt/kafka/bin/kafka-console-consumer.sh \
 ## Falha, retry, DLT e status 4
 ```bash
 # 1) enviar evento que sempre falha (body contém "falhar":true)
+# (assinatura v1: sem X-Signature-Version; vale enquanto aceitar-v1=true)
 BODY='{"falhar":true,"data":"2026-12-01T00:00:00Z"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
 curl -i -X POST http://localhost:8080/webhooks \
@@ -175,13 +176,27 @@ docker compose exec -T postgres psql -U webhooks -d webhooks -c "SELECT s.produt
 
 ## Assinatura HMAC manual (para curl)
 ```bash
+# v2: assina empresa, ERP, evento, timestamp e body (campos separados por \n).
 BODY='{"produto":"X","data":"2026-12-01T00:00:00Z"}'
+TS=$(date +%s)
+SIG=$(printf '%s\n%s\n%s\n%s\n%s' empresaX erp-exemplo VENDAS "$TS" "$BODY" \
+  | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
+curl -i -X POST http://localhost:8080/webhooks \
+  -H 'Content-Type: application/json' \
+  -H "X-Signature: $SIG" -H 'X-Signature-Version: v2' -H "X-Timestamp: $TS" \
+  -H 'X-Empresa: empresaX' -H 'X-Erp: erp-exemplo' -H 'X-Evento: VENDAS' \
+  -d "$BODY"
+
+# v1 (legada, só o body): sem X-Signature-Version/X-Timestamp.
+# Aceita enquanto webhook.assinatura.aceitar-v1=true (padrão durante a migração).
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "troque-isto" | awk '{print $NF}')
 curl -i -X POST http://localhost:8080/webhooks \
   -H 'Content-Type: application/json' \
   -H "X-Signature: $SIG" -H 'X-Empresa: empresaX' -H 'X-Erp: erp-exemplo' -H 'X-Evento: VENDAS' \
   -d "$BODY"
 ```
+
+- A janela do `X-Timestamp` é `webhook.assinatura.janela-segundos` (padrão 300 s; fora dela → 401).
 
 ## Kubernetes (k3d)
 ```bash

@@ -19,6 +19,7 @@ class SegredoServiceTest {
     private SegredoService servico(boolean exigirIntegracao) {
         return new SegredoService(integracoes,
                 new WebhookProperties("segredo-global", new WebhookProperties.Retry(1000, 2),
+                        new WebhookProperties.Assinatura(true, 300),
                         exigirIntegracao, new WebhookProperties.Vendas(false)));
     }
 

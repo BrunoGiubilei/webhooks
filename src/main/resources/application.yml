@@ -29,6 +29,12 @@ server:
 webhook:
   segredo: ${WEBHOOK_SEGREDO:troque-isto}
   exigir-integracao: ${WEBHOOK_EXIGIR_INTEGRACAO:false}
+  assinatura:
+    # v1 (HMAC so do body) continua aceita enquanto as integracoes migram para a v2
+    # (HMAC de empresa/erp/evento/timestamp/body). Desligue quando todas assinarem v2.
+    aceitar-v1: ${WEBHOOK_ASSINATURA_ACEITAR_V1:true}
+    # Tolerancia do X-Timestamp da v2, em segundos (anti-replay).
+    janela-segundos: ${WEBHOOK_ASSINATURA_JANELA_SEGUNDOS:300}
   vendas:
     # true = VENDA sem clienteDocumento (e sem clienteId cadastrado) vai para a DLT
     exigir-cliente-final: ${WEBHOOK_VENDAS_EXIGIR_CLIENTE_FINAL:false}

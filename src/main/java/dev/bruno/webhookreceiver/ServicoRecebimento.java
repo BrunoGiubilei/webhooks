@@ -3,6 +3,7 @@ package dev.bruno.webhookreceiver;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.security.MessageDigest;
+import java.time.Instant;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -13,10 +14,15 @@ import org.springframework.stereotype.Service;
  * (ou gera) a assinatura HMAC-SHA256 e publica no Kafka com a chave
  * {@code empresa_erp_evento}.
  *
+ * <p>A assinatura tem duas versões: a <b>v2</b> (atual) cobre empresa, ERP,
+ * evento, timestamp e body; a <b>v1</b> (legada) cobria só o body e segue aceita
+ * enquanto {@code webhook.assinatura.aceitar-v1} for true e as integrações
+ * migram.
+ *
  * <p>Duas portas usam este serviço:
  * <ul>
- *   <li>o receptor externo ({@code POST /webhooks}): o ERP manda o body e a
- *       assinatura que calculou com o segredo compartilhado;</li>
+ *   <li>o receptor externo ({@code POST /webhooks}): o ERP manda o body, os
+ *       headers e a assinatura que calculou com o segredo compartilhado;</li>
  *   <li>a API do console ({@code POST /api/webhooks}): o usuário já foi
  *       autenticado pelo Spring Security e a API assina com o segredo da
  *       integração, que nunca sai do servidor.</li>
@@ -25,53 +31,83 @@ import org.springframework.stereotype.Service;
 @Service
 public class ServicoRecebimento {
 
+    /** Versão atual da assinatura; o receptor aceita v1 enquanto a migração dura. */
+    public static final String VERSAO_ASSINATURA_V2 = "v2";
+    public static final String VERSAO_ASSINATURA_V1 = "v1";
+
     /** Por que um evento foi ou não aceito. Cada porta mapeia para o seu HTTP. */
     public enum Resultado {
         ACEITO,
         SEGREDO_DESCONHECIDO,
-        ASSINATURA_INVALIDA
+        ASSINATURA_INVALIDA,
+        /** v2 sem timestamp ou fora da janela anti-replay. */
+        ASSINATURA_EXPIRADA
     }
 
     private final KafkaTemplate<String, String> kafka;
     private final SegredoService segredos;
+    private final WebhookProperties props;
 
-    public ServicoRecebimento(KafkaTemplate<String, String> kafka, SegredoService segredos) {
+    public ServicoRecebimento(KafkaTemplate<String, String> kafka, SegredoService segredos,
+            WebhookProperties props) {
         this.kafka = kafka;
         this.segredos = segredos;
+        this.props = props;
     }
 
-    /** Porta do ERP: só publica se a assinatura recebida confere com o segredo. */
-    public Resultado receber(
-            String empresa, String erp, String evento, String body, String assinatura) {
+    /**
+     * Porta do ERP: só publica se a assinatura recebida confere com o segredo.
+     * Na v2 o timestamp precisa estar dentro da janela; na v1 só entra se
+     * {@code webhook.assinatura.aceitar-v1}.
+     */
+    public Resultado receber(String empresa, String erp, String evento, Long timestamp,
+            String versao, String body, String assinatura) {
         var segredo = segredos.buscar(empresa, erp);
         if (segredo.isEmpty()) {
             return Resultado.SEGREDO_DESCONHECIDO;
         }
-        return validarEPublicar(segredo.get(), empresa, erp, evento, body, assinatura);
+        String esperada;
+        if (VERSAO_ASSINATURA_V2.equalsIgnoreCase(versao)) {
+            if (timestamp == null || expirado(timestamp)) {
+                return Resultado.ASSINATURA_EXPIRADA;
+            }
+            esperada = assinar(segredo.get(), empresa, erp, evento, timestamp, body);
+        } else if (VERSAO_ASSINATURA_V1.equalsIgnoreCase(versao) && props.assinatura().aceitarV1()) {
+            esperada = assinar(segredo.get(), body);
+        } else {
+            return Resultado.ASSINATURA_INVALIDA;
+        }
+        return validarEPublicar(esperada, empresa, erp, evento, body, assinatura);
     }
 
     /**
-     * Porta do console: a API assina no lugar do usuário (que não conhece o
-     * segredo) e segue pelo mesmo caminho de validação e publicação do ERP.
+     * Porta do console: a API assina a v2 com o timestamp de agora (o usuário
+     * não conhece o segredo) e segue pelo mesmo caminho de validação/publicação.
      */
     public Resultado enviar(String empresa, String erp, String evento, String body) {
         var segredo = segredos.buscar(empresa, erp);
         if (segredo.isEmpty()) {
             return Resultado.SEGREDO_DESCONHECIDO;
         }
-        String assinatura = assinar(segredo.get(), body);
-        return validarEPublicar(segredo.get(), empresa, erp, evento, body, assinatura);
+        long timestamp = Instant.now().getEpochSecond();
+        String assinatura = assinar(segredo.get(), empresa, erp, evento, timestamp, body);
+        return validarEPublicar(assinatura, empresa, erp, evento, body, assinatura);
     }
 
-    private Resultado validarEPublicar(
-            String segredo, String empresa, String erp, String evento, String body, String assinatura) {
-        String esperada = assinar(segredo, body);
+    private Resultado validarEPublicar(String esperada, String empresa, String erp,
+            String evento, String body, String assinatura) {
         // Comparação em tempo constante: não vaza quanto do prefixo já bateu.
         if (!MessageDigest.isEqual(esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8))) {
             return Resultado.ASSINATURA_INVALIDA;
         }
         publicar(empresa, erp, evento, body);
         return Resultado.ACEITO;
+    }
+
+    /** Janela simétrica: timestamp muito no passado (replay) ou no futuro (relógio errado) falha. */
+    private boolean expirado(long timestamp) {
+        long agora = Instant.now().getEpochSecond();
+        return Math.abs(agora - timestamp) > props.assinatura().janelaSegundos();
     }
 
     /**
@@ -92,6 +128,15 @@ public class ServicoRecebimento {
     private static String assinar(String segredo, String body) {
         try {
             return AssinaturaHmac.assinar(segredo, body);
+        } catch (Exception erro) {
+            throw new IllegalStateException("HmacSHA256 indisponivel", erro);
+        }
+    }
+
+    private static String assinar(String segredo, String empresa, String erp, String evento,
+            long timestamp, String body) {
+        try {
+            return AssinaturaHmac.assinar(segredo, empresa, erp, evento, timestamp, body);
         } catch (Exception erro) {
             throw new IllegalStateException("HmacSHA256 indisponivel", erro);
         }

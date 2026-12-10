@@ -36,8 +36,9 @@ public class EnvioController {
             case ACEITO -> ResponseEntity.accepted().build();
             case SEGREDO_DESCONHECIDO -> throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                     "integracao nao cadastrada: " + pedido.empresa() + "/" + pedido.erp());
-            // Impossível no envio interno (a assinatura é gerada aqui): 500 se acontecer.
-            case ASSINATURA_INVALIDA -> throw new ResponseStatusException(
+            // Impossível no envio interno (a assinatura e o timestamp são gerados
+            // aqui): 500 se acontecer.
+            case ASSINATURA_INVALIDA, ASSINATURA_EXPIRADA -> throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR, "assinatura interna invalida");
         };
     }

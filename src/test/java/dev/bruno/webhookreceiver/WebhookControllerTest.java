@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 class WebhookControllerTest {
 
     private static final String BODY = "{\"produto\":\"X\"}";
+    private static final long TIMESTAMP = 1_700_000_000L;
 
     @Mock
     private ServicoRecebimento recebimento;
@@ -28,33 +29,47 @@ class WebhookControllerTest {
 
     @Test
     void eventoAceito_retorna202() {
-        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura"))
+        when(recebimento.receber(
+                "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY, "assinatura"))
                 .thenReturn(ServicoRecebimento.Resultado.ACEITO);
 
-        ResponseEntity<Void> resposta =
-                controller.receber("assinatura", "empresaX", "erp-exemplo", "VENDAS", BODY);
+        ResponseEntity<Void> resposta = controller.receber(
+                "assinatura", "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     }
 
     @Test
     void assinaturaInvalida_retorna401() {
-        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "assinatura-falsa"))
+        when(recebimento.receber(
+                "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY, "assinatura-falsa"))
                 .thenReturn(ServicoRecebimento.Resultado.ASSINATURA_INVALIDA);
 
-        ResponseEntity<Void> resposta =
-                controller.receber("assinatura-falsa", "empresaX", "erp-exemplo", "VENDAS", BODY);
+        ResponseEntity<Void> resposta = controller.receber(
+                "assinatura-falsa", "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY);
+
+        assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void assinaturaExpirada_retorna401() {
+        when(recebimento.receber(
+                "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY, "assinatura"))
+                .thenReturn(ServicoRecebimento.Resultado.ASSINATURA_EXPIRADA);
+
+        ResponseEntity<Void> resposta = controller.receber(
+                "assinatura", "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test
     void segredoDesconhecido_retorna401() {
-        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", BODY, "qualquer"))
+        when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY, "qualquer"))
                 .thenReturn(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
 
-        ResponseEntity<Void> resposta =
-                controller.receber("qualquer", "empresaX", "erp-exemplo", "VENDAS", BODY);
+        ResponseEntity<Void> resposta = controller.receber(
+                "qualquer", "empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY);
 
         assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }

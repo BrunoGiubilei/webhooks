@@ -21,6 +21,10 @@ pipeline {
         // mas no job simples o GIT_BRANCH nem sempre esta preenchido.
         booleanParam(name: 'DEPLOY', defaultValue: true,
                      description: 'Publicar no k3d e rodar o smoke test?')
+        // Scans de seguranca (gitleaks/Semgrep/Trivy) falham o build quando true.
+        // Comece false: a primeira execucao serve de relatorio para calibrar.
+        booleanParam(name: 'SEGURANCA_BLOQUEIA', defaultValue: false,
+                     description: 'Falhar o build quando os scans acharem problema?')
     }
 
     environment {
@@ -61,6 +65,42 @@ pipeline {
             }
         }
 
+        stage('Segredos') {
+            steps {
+                // gitleaks procura credencial commitada; no CI o workspace e um
+                // checkout limpo (sem .venv/target). A allowlist do repo silencia
+                // os falsos positivos conhecidos (.gitleaks.toml).
+                // Sem SEGURANCA_BLOQUEIA, achado (exit 1) vira relatorio; erro da
+                // ferramenta (exit 2+) sempre falha o build.
+                sh '''
+                    rc=0
+                    docker run --rm --volumes-from jenkins -w "$WORKSPACE" \
+                        zricethezav/gitleaks:latest detect --no-git --source . \
+                        --config .gitleaks.toml --redact --verbose || rc=$?
+                    if [ "$rc" -eq 1 ] && [ "${SEGURANCA_BLOQUEIA:-false}" != "true" ]; then rc=0; fi
+                    exit "$rc"
+                '''
+            }
+        }
+
+        stage('SAST') {
+            steps {
+                // Semgrep: regras de seguranca para o Java do backend e o TS do
+                // front (ele respeita o .gitignore). SEMGREP_SRC_DIRECTORY e
+                // necessario porque a imagem exige o codigo em /src quando roda
+                // em Docker, e o workspace do Jenkins fica em outro caminho.
+                sh '''
+                    rc=0
+                    docker run --rm --volumes-from jenkins -w "$WORKSPACE" \
+                        -e SEMGREP_SRC_DIRECTORY="$WORKSPACE" \
+                        semgrep/semgrep:latest semgrep scan \
+                        --config p/java --config p/typescript --metrics=off --error || rc=$?
+                    if [ "$rc" -eq 1 ] && [ "${SEGURANCA_BLOQUEIA:-false}" != "true" ]; then rc=0; fi
+                    exit "$rc"
+                '''
+            }
+        }
+
         stage('Pacote') {
             steps {
                 // -Pweb embute o dist/ buildado no stage Front.
@@ -73,6 +113,23 @@ pipeline {
                 // Dockerfile multi-stage: o jar e gerado fora, a imagem so
                 // empacota. Mesma tag do commit e "latest" para conveniencia.
                 sh "docker build -t ${IMAGEM}:${TAG} -t ${IMAGEM}:latest ."
+            }
+        }
+
+        stage('Imagem segura') {
+            steps {
+                // Depois do build: vulnerabilidades do SO base e das dependencias
+                // do jar. O socket do daemon entra pelo --volumes-from jenkins
+                // (o mesmo montado para o pipeline rodar docker).
+                sh '''
+                    rc=0
+                    docker run --rm --volumes-from jenkins \
+                        aquasec/trivy:latest image --scanners vuln \
+                        --severity HIGH,CRITICAL --exit-code 1 \
+                        ${IMAGEM}:${TAG} || rc=$?
+                    if [ "$rc" -eq 1 ] && [ "${SEGURANCA_BLOQUEIA:-false}" != "true" ]; then rc=0; fi
+                    exit "$rc"
+                '''
             }
         }
 

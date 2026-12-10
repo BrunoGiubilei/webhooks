@@ -147,15 +147,28 @@ consumidor torna o reenvio seguro."
 dependência vulnerável (Trivy), código inseguro (Semgrep) e segredo vazado (gitleaks).
 
 ### Passos
-- [ ] C1. **Segredos** no stage `Testes` (ou stage paralelo): `gitleaks detect --no-git` no workspace
+- [x] C1. **Segredos** no stage `Testes` (ou stage paralelo): `gitleaks detect --no-git` no workspace
       (a convenção do projeto já proíbe segredo real; isto é rede de proteção).
-- [ ] C2. **SAST**: `semgrep --config p/java --config p/typescript` (ou `p/default`) sobre o fonte.
-- [ ] C3. **Imagem/dependências**: depois de `Imagem Docker`,
+- [x] C2. **SAST**: `semgrep --config p/java --config p/typescript` (ou `p/default`) sobre o fonte.
+- [x] C3. **Imagem/dependências**: depois de `Imagem Docker`,
       `trivy image --exit-code 1 --severity HIGH,CRITICAL webhook-receiver:<tag>`.
-- [ ] C4. Rodar como `docker run --rm --volumes-from jenkins ...` (mesmo padrão do stage Front, já que o
+- [x] C4. Rodar como `docker run --rm --volumes-from jenkins ...` (mesmo padrão do stage Front, já que o
       agente não tem as ferramentas). Sempre antes do deploy.
-- [ ] C5. Começar em modo relatório (não bloquear) por 1–2 execuções para calibrar falso positivo;
+- [x] C5. Começar em modo relatório (não bloquear) por 1–2 execuções para calibrar falso positivo;
       depois ligar `--exit-code` para HIGH/CRITICAL.
+
+### Concluído em 10/12
+- Stages novos no `Jenkinsfile`: `Segredos` (gitleaks), `SAST` (Semgrep) e `Imagem segura` (Trivy),
+  este último depois do build da imagem e antes do deploy.
+- Parâmetro `SEGURANCA_BLOQUEIA` (default `false`): achado (exit 1) vira relatório; erro da ferramenta
+  (exit 2+) sempre falha. Ligar quando a baseline estiver limpa.
+- `.gitleaks.toml` com allowlist comentada dos falsos positivos (exemplos de curl em docs e a senha
+  padrão de dev do seed).
+- Comandos validados fora do Jenkins: gitleaks 0 vazamentos no checkout limpo; Semgrep 0 achados em
+  147 arquivos (p/java + p/typescript); Trivy na imagem local achou 3 HIGH no jar (lz4-java,
+  snappy-java) + 1 no SO (libc) — por isso o bloqueio começa desligado.
+- Semgrep em Docker exige `SEMGREP_SRC_DIRECTORY`: a imagem assume o código em `/src`, e o workspace
+  do Jenkins fica em `/workspace`.
 
 ### Verificação
 Rodar o pipeline com `DEPLOY` desmarcado e conferir os relatórios; depois marcar para garantir que o

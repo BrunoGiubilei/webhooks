@@ -1,0 +1,17 @@
+# Config do gitleaks: mantém o conjunto padrão de regras e silencia os
+# falsos positivos conhecidos deste repositório de estudo.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "exemplos de curl na documentacao usam variaveis de shell ($AUTH), nao segredos"
+paths = ['''docs/COMANDOS\.md''']
+
+[[allowlists]]
+description = "artefatos locais/gerados, nunca versionados (o workspace do Jenkins e o proprio repo)"
+paths = ['''\.venv/''', '''node_modules/''', '''target/''', '''plataforma-web/dist/''']
+
+[[allowlists]]
+description = "senha padrao de desenvolvimento do console local (seed admin/operador)"
+regexTarget = "line"
+regexes = ['''admin:admin123|operador123''']

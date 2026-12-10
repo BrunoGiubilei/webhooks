@@ -232,9 +232,17 @@ migração rodou; confira `flyway_schema_history`.
 - **Segredo HMAC** -> reversível (a aplicação precisa do valor original para calcular a
   assinatura). Vai para cofre/KMS, **nunca** para hash.
 
-**Assinatura HMAC:** `HMAC-SHA256(segredo, body)` em hex; o receptor recalcula e compara com
+**Assinatura HMAC:** `HMAC-SHA256(segredo, conteúdo)` em hex; o receptor recalcula e compara com
 `MessageDigest.isEqual` (tempo constante, não vaza prefixo). Ela prova que a integração conhece o
 segredo compartilhado, sem trafegar o segredo.
+
+**O que entra no HMAC (v2):** não basta assinar o body. Os headers `X-Empresa`/`X-Erp`/`X-Evento`
+decidem roteamento, qual segredo usar e a deduplicação: assinar só o body deixa trocar o evento (e a
+empresa, quando o par cai no segredo global) mantendo a assinatura válida. A v2 assina
+`empresa \n erp \n evento \n timestamp \n body` (separadores porque header HTTP não carrega CR/LF e
+o body vai por último) e o `X-Timestamp` dentro de uma janela (`webhook.assinatura.janela-segundos`)
+fecha replay. A v1 (só body) segue aceita com `aceitar-v1` durante a migração: mudança de contrato se
+versiona, não se quebra de uma vez.
 
 **Segredo por integração:** a integração cadastrada tem segredo próprio (precedência); sem cadastro,
 vale o global enquanto `webhook.exigir-integracao=false`; modo estrito = 401.
@@ -393,11 +401,18 @@ memória (`mem_limit`) para caber em 8 GB; `exec -T` para heredoc/pipe.
 
 # Parte 11 — CI/CD
 
-**Jenkins (praticado):** pipeline declarativo com stages `Testes` -> `Pacote` -> `Imagem Docker`
--> `Deploy no k3d` -> `Smoke test`. `DEPLOY` como parâmetro (build sempre roda; publicar é sob
-demanda), `disableConcurrentBuilds`, `junit` publicando o relatório mesmo com falha, tag =
-commit curto, `rollout status` falha o build se o pod não subir, smoke test via `port-forward`
-(Service ClusterIP não tem IP público).
+**Jenkins (praticado):** pipeline declarativo com stages `Front` -> `Testes` -> `Segredos` ->
+`SAST` -> `Pacote` -> `Imagem Docker` -> `Imagem segura` -> `Deploy no k3d` -> `Smoke test`.
+`DEPLOY` como parâmetro (build sempre roda; publicar é sob demanda), `disableConcurrentBuilds`,
+`junit` publicando o relatório mesmo com falha, tag = commit curto, `rollout status` falha o build se
+o pod não subir, smoke test via `port-forward` (Service ClusterIP não tem IP público).
+
+**DevSecOps no pipeline:** três classes, três ferramentas: gitleaks (segredo commitado), Semgrep
+(SAST: padrão inseguro no código Java/TS) e Trivy (dependência/SO da imagem). Report-only primeiro
+(`SEGURANCA_BLOQUEIA=false`) porque baseline tem ruído (falso positivo e CVE sem correção aplicável);
+bloquear de cara ensina o time a ignorar o pipeline. Exit code importa: Trivy usa 1 para achado **e**
+para erro de scan, então `--exit-code 2` separa os dois e um FATAL não passa como relatório; o banco
+de vulnerabilidades fica em volume de cache (~1 GB), senão cada build baixa tudo de novo.
 
 **Por que CI e não só comandos na mão:** a ordem vira código e falha cedo: se o teste quebra,
 nada é publicado. É a mesma sequência que já rodávamos manualmente.

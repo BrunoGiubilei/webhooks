@@ -9,6 +9,11 @@ spring:
     consumer:
       group-id: processador-webhooks
       auto-offset-reset: earliest
+    producer:
+      properties:
+        # Sem broker, send() bloqueia no metadata até este limite. Alinhado ao
+        # timeout do 202 para a resposta não ficar pendurada 60 s (default).
+        max.block.ms: ${KAFKA_MAX_BLOCK_MS:5000}
   datasource:
     url: jdbc:postgresql://localhost:5433/webhooks
     username: webhooks
@@ -35,6 +40,9 @@ webhook:
     aceitar-v1: ${WEBHOOK_ASSINATURA_ACEITAR_V1:true}
     # Tolerancia do X-Timestamp da v2, em segundos (anti-replay).
     janela-segundos: ${WEBHOOK_ASSINATURA_JANELA_SEGUNDOS:300}
+  publicacao:
+    # Espera o ack do broker antes do 202; estourou ou falhou -> 503.
+    timeout-ms: ${WEBHOOK_PUBLICACAO_TIMEOUT_MS:5000}
   vendas:
     # true = VENDA sem clienteDocumento (e sem clienteId cadastrado) vai para a DLT
     exigir-cliente-final: ${WEBHOOK_VENDAS_EXIGIR_CLIENTE_FINAL:false}

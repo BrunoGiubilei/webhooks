@@ -40,6 +40,9 @@ class WebhookController {
                 recebimento.receber(empresa, erp, evento, timestamp, versao, body, assinatura);
         return switch (resultado) {
             case ACEITO -> ResponseEntity.accepted().build();
+            // Kafka não confirmou a entrega: o ERP deve reenviar (a idempotência
+            // do consumidor torna o reenvio seguro).
+            case INDISPONIVEL -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
             // Segredo desconhecido, assinatura errada e timestamp fora da janela
             // respondem igual: quem tenta adivinhar não descobre qual falhou.
             case SEGREDO_DESCONHECIDO, ASSINATURA_INVALIDA, ASSINATURA_EXPIRADA ->

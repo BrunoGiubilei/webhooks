@@ -40,6 +40,9 @@ public class EnvioController {
             // aqui): 500 se acontecer.
             case ASSINATURA_INVALIDA, ASSINATURA_EXPIRADA -> throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR, "assinatura interna invalida");
+            // Kafka não confirmou a entrega: o cliente do console pode tentar de novo.
+            case INDISPONIVEL -> throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE, "kafka indisponivel");
         };
     }
 }

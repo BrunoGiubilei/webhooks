@@ -95,18 +95,27 @@ reenvia. Detalhe: com broker totalmente fora o `send` pode falhar síncrono apó
 (60 s) e hoje virar 500.
 
 ### Passos
-- [ ] B1. `WebhookProperties`: `publicacao.timeoutMs` (ou constante documentada) e alinhar com
+- [x] B1. `WebhookProperties`: `publicacao.timeoutMs` (ou constante documentada) e alinhar com
       `spring.kafka.producer.properties.delivery.timeout.ms` (o timeout do `get` deve ser menor que o
       de entrega, senão o produtor ainda está tentando quando respondemos 503).
-- [ ] B2. `ServicoRecebimento.publicar`: `kafka.send(...).get(timeout, MILLISECONDS)`:
+- [x] B2. `ServicoRecebimento.publicar`: `kafka.send(...).get(timeout, MILLISECONDS)`:
       - sucesso → segue para `ACEITO`;
       - `TimeoutException` / `ExecutionException` → `Resultado.INDISPONIVEL` + log da causa;
       - `InterruptedException` → restaura o interrupt e devolve `INDISPONIVEL`.
-- [ ] B3. `WebhookController`: `INDISPONIVEL` → `503 Service Unavailable`.
-- [ ] B4. Testes (`ServicoRecebimentoTest`): future falho → `INDISPONIVEL`; future que não completa
+- [x] B3. `WebhookController`: `INDISPONIVEL` → `503 Service Unavailable`.
+- [x] B4. Testes (`ServicoRecebimentoTest`): future falho → `INDISPONIVEL`; future que não completa
       (timeout curto) → `INDISPONIVEL`; future completado → `ACEITO`.
-- [ ] B5. Smoke manual: derrubar o Kafka (`docker compose stop kafka`), POST com timeout curto → 503;
+- [x] B5. Smoke manual: derrubar o Kafka (`docker compose stop kafka`), POST com timeout curto → 503;
       subir e POST → 202.
+
+### Concluído em 10/12
+- `./mvnw test`: **112 testes verdes**.
+- B1: `webhook.publicacao.timeout-ms` (padrão 5000) e `spring.kafka.producer.properties.max.block.ms`
+  também 5 s — sem isso o `send()` fica até 60 s bloqueado no metadata quando o broker está fora.
+  `delivery.timeout.ms` segue o default (120 s): se o `get` estourar e o envio completar depois, o
+  reenvio do ERP duplica e a idempotência do consumidor absorve (unique partição/offset + hash_body).
+- B5 ao vivo: Kafka no ar → 202 em ~0,1 s; Kafka parado → **503 em ~5 s**; Kafka de volta → 202.
+- `EnvioController` (console) mapeia `INDISPONIVEL` para 503 também.
 
 ### Notas
 - O produtor já vem com `acks=all` + idempotência: future completado = mensagem durável no broker.

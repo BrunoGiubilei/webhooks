@@ -23,7 +23,8 @@ class ValidadorVendaTest {
     private ValidadorVenda validador(boolean exigirClienteFinal) {
         return new ValidadorVenda(json,
                 new WebhookProperties("segredo", new WebhookProperties.Retry(1000, 2),
-                        new WebhookProperties.Assinatura(true, 300), false,
+                        new WebhookProperties.Assinatura(true, 300),
+                        new WebhookProperties.Publicacao(5000), false,
                         new WebhookProperties.Vendas(exigirClienteFinal)));
     }
 

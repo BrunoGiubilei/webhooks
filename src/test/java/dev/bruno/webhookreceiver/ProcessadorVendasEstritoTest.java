@@ -34,8 +34,8 @@ class ProcessadorVendasEstritoTest {
     @BeforeEach
     void preparar() {
         var props = new WebhookProperties("segredo", new WebhookProperties.Retry(0, 0),
-                new WebhookProperties.Assinatura(true, 300), false,
-                new WebhookProperties.Vendas(true));
+                new WebhookProperties.Assinatura(true, 300), new WebhookProperties.Publicacao(5000),
+                false, new WebhookProperties.Vendas(true));
         processador = new ProcessadorVendas(jdbc, new ObjectMapper(), movimentador, clientesFinais, props);
         when(movimentador.resolverEmpresa("empresaA"))
                 .thenReturn(new MovimentadorEstoque.Empresa(1L, "empresaA", false));

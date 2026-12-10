@@ -64,6 +64,18 @@ class WebhookControllerTest {
     }
 
     @Test
+    void kafkaIndisponivel_retorna503() {
+        when(recebimento.receber(
+                "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY, "assinatura"))
+                .thenReturn(ServicoRecebimento.Resultado.INDISPONIVEL);
+
+        ResponseEntity<Void> resposta = controller.receber(
+                "assinatura", "empresaX", "erp-exemplo", "VENDAS", TIMESTAMP, "v2", BODY);
+
+        assertThat(resposta.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
     void segredoDesconhecido_retorna401() {
         when(recebimento.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY, "qualquer"))
                 .thenReturn(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);

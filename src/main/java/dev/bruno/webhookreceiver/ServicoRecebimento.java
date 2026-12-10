@@ -4,6 +4,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -41,7 +44,9 @@ public class ServicoRecebimento {
         SEGREDO_DESCONHECIDO,
         ASSINATURA_INVALIDA,
         /** v2 sem timestamp ou fora da janela anti-replay. */
-        ASSINATURA_EXPIRADA
+        ASSINATURA_EXPIRADA,
+        /** O Kafka não confirmou a entrega dentro do timeout: o cliente deve reenviar. */
+        INDISPONIVEL
     }
 
     private final KafkaTemplate<String, String> kafka;
@@ -100,7 +105,9 @@ public class ServicoRecebimento {
         if (!MessageDigest.isEqual(esperada.getBytes(UTF_8), assinatura.getBytes(UTF_8))) {
             return Resultado.ASSINATURA_INVALIDA;
         }
-        publicar(empresa, erp, evento, body);
+        if (!publicar(empresa, erp, evento, body)) {
+            return Resultado.INDISPONIVEL;
+        }
         return Resultado.ACEITO;
     }
 
@@ -114,14 +121,43 @@ public class ServicoRecebimento {
      * A chave continua {@code empresa_erp_evento} (decide a partição = ordem por
      * chave), mas empresa/ERP/evento também vão nos headers: o consumidor não
      * precisa desmontar a chave, que é ambígua quando o nome tem "_".
+     *
+     * <p>Espera o ack do broker antes de devolver true (o produtor já é
+     * {@code acks=all} + idempotente): só assim o 202 é uma promessa verdadeira.
+     * Se o timeout estourar mas o envio completar depois, o reenvio do ERP
+     * duplica — e a idempotência do consumidor absorve.
      */
-    private void publicar(String empresa, String erp, String evento, String body) {
+    private boolean publicar(String empresa, String erp, String evento, String body) {
         var headers = new RecordHeaders();
         headers.add("empresa", empresa.getBytes(UTF_8));
         headers.add("erp", erp.getBytes(UTF_8));
         headers.add("evento", evento.getBytes(UTF_8));
-        kafka.send(new ProducerRecord<String, String>(
-                "webhooks", null, empresa + "_" + erp + "_" + evento, body, headers));
+        try {
+            kafka.send(new ProducerRecord<String, String>(
+                    "webhooks", null, empresa + "_" + erp + "_" + evento, body, headers))
+                    .get(props.publicacao().timeoutMs(), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (InterruptedException erro) {
+            // Preserva o sinal de interrupção (o shutdown gracioso depende dele).
+            Thread.currentThread().interrupt();
+            System.out.printf("publicacao interrompida: %s/%s/%s%n", empresa, erp, evento);
+            return false;
+        } catch (TimeoutException erro) {
+            System.out.printf("timeout (%d ms) sem ack do Kafka%n", props.publicacao().timeoutMs());
+            return false;
+        } catch (ExecutionException erro) {
+            System.out.printf("falha ao publicar no Kafka: %s%n", causa(erro));
+            return false;
+        } catch (RuntimeException erro) {
+            // send() pode estourar síncrono (metadata indisponível após max.block.ms).
+            System.out.printf("falha ao publicar no Kafka: %s%n", erro.getMessage());
+            return false;
+        }
+    }
+
+    private static String causa(Throwable erro) {
+        Throwable causa = erro.getCause() != null ? erro.getCause() : erro;
+        return causa.getMessage();
     }
 
     /** HmacSHA256 sempre existe na JRE; falhar aqui é bug de ambiente, não de negócio. */

@@ -2,12 +2,14 @@ package dev.bruno.webhookreceiver;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 
 @ExtendWith(MockitoExtension.class)
 class ServicoRecebimentoTest {
@@ -23,6 +26,7 @@ class ServicoRecebimentoTest {
     private static final String SEGREDO = "segredo-de-teste";
     private static final String BODY = "{\"produto\":\"X\"}";
     private static final long JANELA_SEGUNDOS = 300;
+    private static final long TIMEOUT_MS = 5000;
 
     @Mock
     private KafkaTemplate<String, String> kafka;
@@ -38,9 +42,21 @@ class ServicoRecebimentoTest {
     }
 
     private static WebhookProperties props(boolean aceitarV1) {
+        return props(aceitarV1, TIMEOUT_MS);
+    }
+
+    private static WebhookProperties props(boolean aceitarV1, long timeoutMs) {
         return new WebhookProperties("segredo", new WebhookProperties.Retry(0, 0),
-                new WebhookProperties.Assinatura(aceitarV1, JANELA_SEGUNDOS), false,
+                new WebhookProperties.Assinatura(aceitarV1, JANELA_SEGUNDOS),
+                new WebhookProperties.Publicacao(timeoutMs), false,
                 new WebhookProperties.Vendas(false));
+    }
+
+    /** Mock do Kafka confirmando a entrega (o future do send completa). */
+    @SuppressWarnings("unchecked")
+    private void kafkaAceita() {
+        when(kafka.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
     }
 
     private static long agora() {
@@ -50,6 +66,7 @@ class ServicoRecebimentoTest {
     @Test
     void assinaturaV2Valida_publicaComChaveComposta() throws Exception {
         when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        kafkaAceita();
         long ts = agora();
 
         var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", ts, "v2", BODY,
@@ -121,6 +138,7 @@ class ServicoRecebimentoTest {
     @Test
     void v1AceitaQuandoConfigurado() throws Exception {
         when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        kafkaAceita();
 
         var resultado = servico.receber("empresaX", "erp-exemplo", "VENDAS", null, "v1", BODY,
                 AssinaturaHmac.assinar(SEGREDO, BODY));
@@ -189,6 +207,7 @@ class ServicoRecebimentoTest {
     @Test
     void envioPelaApi_assinaComOSegredoDaIntegracaoSemExigirAssinaturaExterna() {
         when(segredos.buscar("empresa-exemplo", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        kafkaAceita();
 
         var resultado = servico.enviar("empresa-exemplo", "erp-exemplo", "ESTOQUE", BODY);
 
@@ -208,6 +227,29 @@ class ServicoRecebimentoTest {
 
         assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.SEGREDO_DESCONHECIDO);
         verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void kafkaFalhaNaEntrega_naoAceita() {
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        CompletableFuture<SendResult<String, String>> falha = new CompletableFuture<>();
+        falha.completeExceptionally(new IllegalStateException("broker fora"));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(falha);
+
+        var resultado = servico.enviar("empresaX", "erp-exemplo", "VENDAS", BODY);
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.INDISPONIVEL);
+    }
+
+    @Test
+    void kafkaSemConfirmacao_estouraTimeout() {
+        servico = new ServicoRecebimento(kafka, segredos, props(true, 100));
+        when(segredos.buscar("empresaX", "erp-exemplo")).thenReturn(Optional.of(SEGREDO));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(new CompletableFuture<>());
+
+        var resultado = servico.enviar("empresaX", "erp-exemplo", "VENDAS", BODY);
+
+        assertThat(resultado).isEqualTo(ServicoRecebimento.Resultado.INDISPONIVEL);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

@@ -16,6 +16,7 @@ public record WebhookProperties(
         @NotBlank String segredo,
         @Valid Retry retry,
         @Valid Assinatura assinatura,
+        @Valid Publicacao publicacao,
         boolean exigirIntegracao,
         @Valid Vendas vendas) {
 
@@ -26,6 +27,9 @@ public record WebhookProperties(
         }
         if (assinatura == null) {
             assinatura = new Assinatura(true, 300);
+        }
+        if (publicacao == null) {
+            publicacao = new Publicacao(5000);
         }
     }
 
@@ -38,6 +42,13 @@ public record WebhookProperties(
      * do timestamp da v2 contra replay.
      */
     public record Assinatura(boolean aceitarV1, @Min(1) long janelaSegundos) {
+    }
+
+    /**
+     * Quanto o receptor espera o ack do Kafka antes de responder 202. Estourou
+     * (ou o broker recusou) -> 503, para o ERP reenviar em vez de achar que foi.
+     */
+    public record Publicacao(@Min(1) long timeoutMs) {
     }
 
     /**

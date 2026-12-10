@@ -119,15 +119,17 @@ pipeline {
         stage('Imagem segura') {
             steps {
                 // Depois do build: vulnerabilidades do SO base e das dependencias
-                // do jar. O socket do daemon entra pelo --volumes-from jenkins
-                // (o mesmo montado para o pipeline rodar docker).
+                // do jar. --exit-code 2 separa achado (2) de erro da ferramenta (1):
+                // em modo relatorio so o achado e tolerado. O cache fica num volume
+                // (o banco tem ~1 GB; sem ele cada build baixa tudo de novo e o
+                // primeiro build estourou o timeout de 5 min no meio do scan).
                 sh '''
                     rc=0
-                    docker run --rm --volumes-from jenkins \
+                    docker run --rm --volumes-from jenkins -v trivy_cache:/root/.cache/trivy \
                         aquasec/trivy:latest image --scanners vuln \
-                        --severity HIGH,CRITICAL --exit-code 1 \
+                        --severity HIGH,CRITICAL --exit-code 2 --timeout 10m \
                         ${IMAGEM}:${TAG} || rc=$?
-                    if [ "$rc" -eq 1 ] && [ "${SEGURANCA_BLOQUEIA:-false}" != "true" ]; then rc=0; fi
+                    if [ "$rc" -eq 2 ] && [ "${SEGURANCA_BLOQUEIA:-false}" != "true" ]; then rc=0; fi
                     exit "$rc"
                 '''
             }
